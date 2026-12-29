@@ -229,30 +229,20 @@ func _furniture() -> void:
 	for y in [0.85, 1.2, 1.55]:
 		for x in 4:
 			Fx.box(self, Vector3(0.08, 0.2, 0.01), Vector3(2.99 + x * 0.14, y, 14.885), Fx.mat([Color.RED, Color.ORANGE, Color.GREEN, Color.WHITE][x], 0.3, 0.2, 0.3))
-	# Paper menu strips and a neon bowl.
+	# Paper menu strips on the brick wall, where no charge will leave them floating.
 	var english := ["SHIO 900", "MISO 950", "SHOYU 900", "TONKOTSU 1100", "GYOZA 500"]
 	for i in 5:
-		var x := 2.6 + i * 0.75
-		Fx.box(self, Vector3(0.55, 0.75, 0.02), Vector3(x, 2.45, 8.1), Fx.mat(Color(0.93, 0.87, 0.72), 0.9))
+		var z := 10.3 + i * 0.65
+		Fx.box(self, Vector3(0.02, 0.75, 0.5), Vector3(2.16, 1.95, z), Fx.mat(Color(0.93, 0.87, 0.72), 0.9, 0.0, 0.22)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var t := Label3D.new()
 		t.text = english[i].replace(" ", "\n")
 		t.font_size = 40
 		t.pixel_size = 0.0025
 		t.modulate = Color(0.25, 0.08, 0.05)
 		t.outline_size = 0
-		t.position = Vector3(x, 2.45, 8.115)
+		t.rotation.y = PI / 2
+		t.position = Vector3(2.175, 1.95, z)
 		add_child(t)
-	for spot in [Vector3(2.2, 1.9, 11.0), Vector3(21.8, 2.3, 5.0)]:
-		var ring := MeshInstance3D.new()
-		var torus := TorusMesh.new()
-		torus.inner_radius = 0.36
-		torus.outer_radius = 0.4
-		ring.mesh = torus
-		ring.material_override = Fx.mat(Color(0.2, 0.9, 1.0), 0.4, 0.0, 3.0)
-		ring.rotation.z = PI / 2
-		ring.position = spot
-		add_child(ring)
-		_lamp(spot + Vector3(0.3 if spot.x < 12 else -0.3, 0, 0), Color(0.2, 0.8, 1.0), 0.8, 4.0)
 	# Loot.
 	pickups = [["stim", Vector3(10.4, 0.4, 7.4)], ["stim", Vector3(21.2, 0.4, 13.2)], ["armor", Vector3(20.8, 0.4, 5.6)], ["ammo", Vector3(3.0, 0.4, 6.8)]]
 
@@ -300,9 +290,9 @@ func _environment() -> void:
 	e.background_color = Color(0.03, 0.045, 0.08)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.35, 0.4, 0.55)
-	e.ambient_light_energy = 0.55
+	e.ambient_light_energy = 0.9
 	e.tonemap_mode = Environment.TONE_MAPPER_AGX
-	e.tonemap_exposure = 1.25
+	e.tonemap_exposure = 1.45
 	e.ssil_enabled = true
 	e.ssao_intensity = 3.0
 	e.volumetric_fog_enabled = true

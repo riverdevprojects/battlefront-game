@@ -108,6 +108,7 @@ func _ready() -> void:
 	_mag_xf = _mag_rest[current]
 
 # --- public API --------------------------------------------------------------------------
+	_light_hands()
 
 func show_weapon(i: int) -> void:
 	current = i
@@ -587,7 +588,7 @@ static func _m(kind: String, i := 0) -> StandardMaterial3D:
 		"glove": return MK.mat(Color(0.13, 0.12, 0.105), 0.85, 0.0, 0.0, 0.3, 30.0)
 		"pad": return MK.mat(Color(0.055, 0.055, 0.06), 0.6, 0.1, 0.0, 0.15, 30.0)
 		"sleeve": return MK.mat(Color(0.19, 0.22, 0.17), 0.95, 0.0, 0.0, 0.45, 14.0)
-		"screen": return MK.mat(Color(0.2, 0.85, 1.0), 0.3, 0.0, 2.0)
+		"screen": return MK.mat(Color(0.2, 0.85, 1.0), 0.3, 0.0, 0.8)
 	return MK.mat(Color.MAGENTA)
 
 func _gun_mesh(i: int, part: String) -> ArrayMesh:
@@ -987,3 +988,17 @@ func _pistol(b, part: String) -> void:
 			b.flash_star(_flash_mat(), 0.06, 0.016, 3, 5, 0.03)
 		"flash2":
 			b.flash_star(_flash_mat(), 0.04, 0.012, 2, 0)
+
+
+## Hands and guns get their own soft key light so they stay readable in dark rooms. It lights nothing else.
+func _light_hands() -> void:
+	for mesh in find_children("*", "MeshInstance3D", true, false):
+		(mesh as MeshInstance3D).layers = 2
+	for spec in [[Vector3(-0.5, 0.35, 0.15), Color(1.0, 0.9, 0.8), 1.7], [Vector3(0.6, 0.1, -0.5), Color(0.55, 0.7, 1.0), 1.0]]:
+		var light := OmniLight3D.new()
+		light.position = spec[0]
+		light.light_color = spec[1]
+		light.light_energy = spec[2]
+		light.omni_range = 2.0
+		light.light_cull_mask = 2
+		add_child(light)
