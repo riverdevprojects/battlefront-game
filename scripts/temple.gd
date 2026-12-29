@@ -235,17 +235,22 @@ func _sky() -> void:
 	add_child(moon)
 
 func _floor_and_water() -> void:
-	Fx.box(self, Vector3(34, 0.2, 34), Vector3(16, -0.1, 16), Fx.pbr("floor", Color(0.34, 0.39, 0.43), 0.33, 0.3, 0.25))
+	stonework.put_all(self, "floor", Transform3D.IDENTITY, {"floor": Color(0.62, 0.68, 0.72), "dark": Color(0.5, 0.5, 0.5)})
 	_collide(Vector3(34, 0.2, 34), Vector3(16, -0.1, 16), false)
-	var water := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(15.0, 21.0)
-	water.mesh = plane
 	var m := ShaderMaterial.new()
 	m.shader = Style.shader(WATER)
-	water.material_override = m
-	water.position = Vector3(16, 0.045, 15.5)
-	add_child(water)
+	# Deep water in the pool, and a thin film over the whole court that fills joints and dips.
+	for w in [[Vector2(15.0, 21.0), Vector3(16, 0.045, 15.5), 0.4], [Vector2(34.0, 34.0), Vector3(16, 0.014, 16), 0.25]]:
+		var water := MeshInstance3D.new()
+		var plane := PlaneMesh.new()
+		plane.size = w[0]
+		water.mesh = plane
+		var wm: ShaderMaterial = m.duplicate()
+		wm.set_shader_parameter("rings", w[2])
+		water.material_override = wm
+		water.position = w[1]
+		water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(water)
 	# Stone kerb round the pool, with gaps to wade through.
 	for z in [7.0, 12.0, 17.0, 22.0]:
 		for x in [8.35, 23.65]:
@@ -277,70 +282,91 @@ func _cliffs() -> void:
 	_waterfall(31.25, 8.0, 3.0, 6.4, 0.0, -90.0)
 	_waterfall(31.25, 25.0, 1.8, 6.4, 0.0, -90.0)
 
-## The temple front: stepped tiers, the great doorway, banners, windows and the guardian.
+## The temple front, modelled in tools/archgen.py: coursed tiers, engaged columns, a deep
+## arched portal with a lit sanctum behind, windows, a carved frieze and a broken crown.
 func _facade() -> void:
-	# Tiers, each set further back and higher.
-	for tier in [[2.6, 0.0, 5.2, 24.0, 2.2], [1.7, 5.2, 4.0, 19.0, 1.4], [1.0, 9.2, 3.4, 13.0, 0.9], [0.6, 12.6, 3.0, 7.0, 0.6]]:
-		var depth: float = tier[4]
-		var z: float = tier[0]
-		var y: float = tier[1]
-		var h: float = tier[2]
-		var w: float = tier[3]
-		for x in [16.0 - w * 0.5 + (w * 0.5 - 2.6) * 0.5, 16.0 + w * 0.5 - (w * 0.5 - 2.6) * 0.5]:
-			_stone(Vector3(w * 0.5 - 2.6, h, depth), Vector3(x, y + h * 0.5, z), STONE_MID if y < 5.0 else STONE_DARK, y < 1.0, true, "block")
-		if y > 3.0:
-			_stone(Vector3(5.2, h, depth * 0.8), Vector3(16, y + h * 0.5, z - 0.2), STONE_DARK, false)
-		# Cornice and pilasters.
-		_stone(Vector3(w + 0.5, 0.35, depth + 0.5), Vector3(16, y + h, z), STONE_DARK, false, false, "stone")
-		var n := int(w / 3.0)
-		for i in n + 1:
-			var px := 16.0 - w * 0.5 + 0.3 + i * (w - 0.6) / n
-			if absf(px - 16.0) > 2.9:
-				_stone(Vector3(0.55, h - 0.2, 0.35), Vector3(px, y + h * 0.5, z + depth * 0.5 + 0.1), STONE_MID, false)
-	# Great doorway with a warm hall behind it.
-	for x in [13.0, 19.0]:
-		_stone(Vector3(0.9, 5.4, 1.2), Vector3(x, 2.7, 3.7), STONE_MID, true, true, "stone")
-	_stone(Vector3(7.4, 0.9, 1.4), Vector3(16, 5.5, 3.7), STONE_DARK, false, false, "stone")
-	Fx.box(self, Vector3(5.2, 4.8, 0.2), Vector3(16, 2.4, 1.3), _paint(Color(0.16, 0.08, 0.04), 0.9))
-	Fx.box(self, Vector3(1.7, 3.4, 0.05), Vector3(16, 1.7, 1.45), _paint(EMBER, 0.6, 0.0, 1.6))
-	for i in 4:
-		_stone(Vector3(5.2, 0.14, 0.45), Vector3(16, 0.07 + i * 0.13, 3.4 - i * 0.45), STONE_MID, false)
-	_collide(Vector3(5.2, 2.0, 1.6), Vector3(16, 1.0, 1.9))
-	_lamp(Vector3(16, 3.2, 3.2), EMBER, 3.0, 9.0, true)
-	# Lit windows.
-	for p in [Vector2(9.0, 2.6), Vector2(11.0, 2.6), Vector2(21.0, 2.6), Vector2(23.0, 2.6), Vector2(12.0, 7.2), Vector2(20.0, 7.2), Vector2(14.0, 10.8), Vector2(18.0, 10.8)]:
-		var z := 3.73 if p.y < 5.0 else (2.43 if p.y < 9.0 else 1.47)
-		Fx.box(self, Vector3(0.6, 1.3, 0.05), Vector3(p.x, p.y, z), _paint(EMBER.darkened(0.15), 0.6, 0.0, 1.8))
-		Fx.box(self, Vector3(0.08, 1.3, 0.1), Vector3(p.x, p.y, z + 0.02), _paint(Color(0.05, 0.04, 0.04)))
-		_stone(Vector3(0.95, 0.22, 0.3), Vector3(p.x, p.y + 0.76, z + 0.08), STONE_DARK, false, false, "stone")
-	for p in [Vector3(10, 2.8, 4.6), Vector3(22, 2.8, 4.6)]:
+	stonework.put_all(self, "facade", Transform3D.IDENTITY, {"stone": Color(0.78, 0.82, 0.86), "dark": Color(0.62, 0.66, 0.70)})
+	# Solid mass: the first tier either side of the portal, the portal piers, the tunnel and the sanctum wall.
+	_collide(Vector3(8.0, 6.0, 3.3), Vector3(8.0, 3.0, 2.05))
+	_collide(Vector3(8.0, 6.0, 3.3), Vector3(24.0, 3.0, 2.05))
+	for x in [12.95, 19.05]:
+		_collide(Vector3(1.9, 6.4, 3.0), Vector3(x, 3.2, 2.8))
+	_collide(Vector3(4.0, 5.5, 1.1), Vector3(16, 2.75, 0.95))
+	_collide(Vector3(14.0, 4.0, 2.4), Vector3(16, 8.0, 1.2), false)
+	# The sanctum glows through the inner door; the tunnel catches it.
+	_quad(Vector2(2.2, 3.1), Vector3(16, 1.55, 1.18), "shader_type spatial; render_mode unshaded; void fragment() { ALBEDO = vec3(1.0, 0.5, 0.16) * (1.6 + 0.6 * UV.y); }")
+	_lamp(Vector3(16, 2.4, 2.2), EMBER, 2.6, 7.0, true)
+	_lamp(Vector3(16, 4.6, 5.2), EMBER, 1.0, 5.0)
+	# Lit windows at the back of each recess.
+	for w in [[6.6, 1.9, 0.9, 1.9, 3.7], [9.6, 1.9, 0.9, 1.9, 3.7], [22.4, 1.9, 0.9, 1.9, 3.7], [25.4, 1.9, 0.9, 1.9, 3.7],
+			[11.5, 6.7, 0.8, 1.7, 2.4], [20.5, 6.7, 0.8, 1.7, 2.4], [14.2, 10.6, 0.7, 1.5, 1.4], [17.8, 10.6, 0.7, 1.5, 1.4]]:
+		_quad(Vector2(w[2] + 0.1, w[3] + 0.1), Vector3(w[0], w[1] + w[3] * 0.5, w[4] - 0.42), "shader_type spatial; render_mode unshaded; void fragment() { float bar = step(0.46, UV.x) * step(UV.x, 0.54); ALBEDO = mix(vec3(1.0, 0.48, 0.14) * (1.3 + 0.7 * UV.y), vec3(0.02), bar); }")
+	for p in [Vector3(8.1, 2.8, 4.6), Vector3(23.9, 2.8, 4.6)]:
 		_lamp(p, EMBER, 1.3, 5.0)
-	# Banners.
-	_banner(Vector3(16.0, 8.3, 4.0), 2.1, 5.6)
-	_banner(Vector3(8.0, 4.0, 4.1), 1.3, 3.8)
-	_banner(Vector3(24.0, 4.0, 4.1), 1.3, 3.8)
-	_lamp(Vector3(16, 7.5, 5.2), Color(1.0, 0.25, 0.2), 1.6, 5.0)
-	# The guardian: a giant carved head watching the court.
-	_stone(Vector3(3.6, 2.0, 2.2), Vector3(23.2, 6.2, 2.4), STONE_DARK, false, false, "stone")
+	# Banners: the great one hangs from the second tier's cornice above the portal.
+	_banner(Vector3(16.0, 7.6, 2.62), 2.1, 4.6)
+	_banner(Vector3(5.6, 3.7, 3.82), 1.1, 3.4)
+	_banner(Vector3(26.4, 3.7, 3.82), 1.1, 3.4)
+	_lamp(Vector3(16, 8.0, 4.6), Color(1.0, 0.25, 0.2), 1.6, 5.0)
+	# The guardian: a giant carved head watching the court, on its pedestal.
 	_scan("marble_bust_01", Vector3(23.0, 7.2, 3.0), -8.0, 11.5, _rock_mat(Color(0.42, 0.52, 0.48), 0.5))
 	_lamp(Vector3(21.2, 8.0, 5.0), Color(0.55, 0.8, 0.9), 1.4, 6.0)
-	for x in [8.6, 23.4]:
-		_scan("lion_head", Vector3(x, 0.9, 5.0), 0.0, 4.0, _rock_mat(STONE_MID))
-		_stone(Vector3(1.6, 0.9, 1.4), Vector3(x, 0.45, 4.9), STONE_DARK, true, true, "stone")
-	for x in [11.9, 20.1]:
-		stonework.blocks(self, Vector3(1.1, 0.8, 1.1), Vector3(x, 0.4, 4.6), _rock_mat(STONE_DARK.lightened(0.2)))
-		_scan("gothic_statue", Vector3(x, 2.5, 4.6), 0.0, 1.7, _rock_mat(Color(0.55, 0.62, 0.60), 0.45))
-		_collide(Vector3(1.1, 2.6, 1.1), Vector3(x, 1.3, 4.6))
-	for f in [[10.2, 4.05, 1.5, 5.2], [21.8, 4.05, 1.2, 5.2], [13.4, 2.6, 1.0, 9.2], [6.0, 3.0, 2.0, 8.0], [26.8, 3.0, 2.6, 8.5]]:
+	for x in [7.0, 25.0]:
+		_scan("lion_head", Vector3(x, 0.9, 4.5), 0.0, 4.0, _rock_mat(STONE_MID))
+		stonework.put(self, "blocks", "stone_pedestal", Transform3D(Basis.from_scale(Vector3(2.2, 0.9, 2.0)), Vector3(x, 0.0, 4.4)), Color(0.7, 0.74, 0.78))
+		_collide(Vector3(1.6, 0.9, 1.4), Vector3(x, 0.45, 4.4))
+	for x in [11.6, 20.4]:
+		stonework.put(self, "blocks", "stone_pedestal", Transform3D(Basis.from_scale(Vector3(1.5, 0.8, 1.5)), Vector3(x, 0.0, 4.9)), Color(0.7, 0.74, 0.78))
+		_scan("gothic_statue", Vector3(x, 2.5, 4.9), 0.0, 1.7, _rock_mat(Color(0.55, 0.62, 0.60), 0.45))
+		_collide(Vector3(1.1, 2.6, 1.1), Vector3(x, 1.3, 4.9))
+	for f in [[8.1, 4.3, 0.9, 5.6], [21.8, 3.2, 1.0, 9.6], [13.4, 2.6, 1.0, 9.6], [6.0, 3.0, 1.4, 8.0], [26.8, 3.0, 2.0, 8.5]]:
 		_waterfall(f[0], f[1], f[2], f[3])
 
 func _banner(pos: Vector3, w: float, h: float) -> void:
-	# Hanging folds: narrow strips, each a little darker or lighter than the next.
-	var strips := 5
-	for i in strips:
-		var shade := BANNER.darkened(0.18 * (i % 2))
-		Fx.box(self, Vector3(w / strips, h, 0.04), pos + Vector3(-w * 0.5 + w / strips * (i + 0.5), 0, 0.015 * (i % 2)), _paint(shade, 0.8, 0.0))
-	Fx.box(self, Vector3(w + 0.25, 0.1, 0.1), pos + Vector3(0, h * 0.5, 0), _paint(Color(0.12, 0.09, 0.06), 0.4, 0.7))
+	# One cloth sheet with folds and a sagging hem.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nx := 14
+	var ny := 10
+	var pts := []
+	for i in nx + 1:
+		var row := []
+		for j in ny + 1:
+			var u := float(i) / nx
+			var v := float(j) / ny
+			var fold := sin(u * TAU * 2.5 + 0.7) * 0.05 * (0.4 + v)
+			var hem := -0.12 * sin(u * PI) * pow(v, 4.0)
+			row.append(Vector3((u - 0.5) * w * (1.0 - 0.06 * v), h * 0.5 - v * h + hem, fold))
+		pts.append(row)
+	for i in nx:
+		for j in ny:
+			var quad := [pts[i][j], pts[i + 1][j], pts[i + 1][j + 1], pts[i][j], pts[i + 1][j + 1], pts[i][j + 1]]
+			for q in quad:
+				st.set_uv(Vector2(q.x / w + 0.5, 0.5 - q.y / h))
+				st.add_vertex(q)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var cloth := StandardMaterial3D.new()
+	cloth.albedo_color = BANNER
+	cloth.roughness = 0.85
+	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cloth.backlight_enabled = true
+	cloth.backlight = Color(0.3, 0.02, 0.02)
+	mi.material_override = cloth
+	mi.position = pos
+	add_child(mi)
+	var rod := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.04
+	cyl.bottom_radius = 0.04
+	cyl.height = w + 0.35
+	cyl.radial_segments = 8
+	rod.mesh = cyl
+	rod.rotation.z = PI * 0.5
+	rod.position = pos + Vector3(0, h * 0.5, 0.02)
+	rod.material_override = _paint(Color(0.12, 0.09, 0.06), 0.4, 0.7)
+	add_child(rod)
 	# Emblem: a pale winged spear.
 	var pale := _paint(Color(0.85, 0.8, 0.74), 0.6, 0.0, 0.25)
 	var k := MK.new()
@@ -348,7 +374,7 @@ func _banner(pos: Vector3, w: float, h: float) -> void:
 	for side in [-1.0, 1.0]:
 		k.block(pale, Vector3(side * w * 0.17, h * 0.05, 0), Vector3(w * 0.3, h * 0.045, 0.02), Vector3(0, 0, side * 0.75))
 		k.block(pale, Vector3(side * w * 0.12, -h * 0.02, 0), Vector3(w * 0.2, h * 0.035, 0.02), Vector3(0, 0, side * 0.75))
-	_place(k, pos + Vector3(0, 0, 0.13))
+	_place(k, pos + Vector3(0, h * 0.08, 0.08))
 
 ## Roofed side chambers. Stone needs explosives, the wooden screens can be shot through.
 func _chambers() -> void:
@@ -362,8 +388,9 @@ func _chambers() -> void:
 		_temple_wall(Vector2(lo, 20), Vector2(hi, 20), "brick", "stone", [[2.2, 3.8, 0.0, 2.4]])
 		_temple_wall(Vector2(lo, 15), Vector2(hi, 15), "drywall", "wood", [[1.0, 2.4, 0.0, 2.4]])
 		var mid := (lo + hi) * 0.5
-		_stone(Vector3(hi - lo + 0.6, 0.35, 10.6), Vector3(mid, 3.17, 15), STONE_DARK, true, false, "stone")
-		_stone(Vector3(hi - lo + 1.0, 0.25, 11.0), Vector3(mid, 3.46, 15), STONE_MID, false)
+		stonework.put(self, "roof", "stone_roof", Transform3D(Basis(Vector3.UP, 0.0 if outer < 16 else PI), Vector3(mid, 3.0, 15)), Color(0.72, 0.76, 0.8))
+		stonework.put(self, "roof", "dark_roof", Transform3D(Basis(Vector3.UP, 0.0 if outer < 16 else PI), Vector3(mid, 3.0, 15)), Color(0.6, 0.64, 0.68))
+		_collide(Vector3(hi - lo + 0.6, 0.35, 10.6), Vector3(mid, 3.17, 15), false)
 		for z in [12.5, 17.5]:
 			_lamp(Vector3(mid, 2.5, z), EMBER if z < 15 else Color(0.45, 0.7, 0.9), 1.1, 5.5)
 		for p in [Vector3(mid - 1.6, 0, 11.3), Vector3(mid + 1.4, 0, 18.4)]:
@@ -383,22 +410,8 @@ func _temple_wall(a: Vector2, b: Vector2, kind: String, surface: String, cuts: A
 	walls.append(w)
 
 func _column(x: float, z: float, h: float) -> void:
-	var stone := _rock_mat(STONE_MID.lightened(0.1), 0.55)
-	stonework.blocks(self, Vector3(1.2, 0.4, 1.2), Vector3(x, 0.2, z), stone)
-	var y := 0.4
-	while y < h - 0.05:
-		var drum := minf(0.75, h - y)
-		var w := 0.86 - 0.12 * y / 5.4
-		# Two blocks crossed at 45 degrees make a rounded drum.
-		for turn in [0.0, PI * 0.25]:
-			var mi := MeshInstance3D.new()
-			mi.mesh = stonework._rough[rng.randi() % 8]
-			mi.material_override = stone
-			mi.transform = Transform3D(Basis(Vector3.UP, turn + rng.randf_range(-0.08, 0.08)) * Basis.from_scale(Vector3(w, drum * 1.02, w) * Vector3(0.92, 1, 0.92)), Vector3(x + rng.randf_range(-0.02, 0.02), y + drum * 0.5, z + rng.randf_range(-0.02, 0.02)))
-			add_child(mi)
-		y += drum
-	if h > 4.0:
-		stonework.blocks(self, Vector3(1.35, 0.42, 1.35), Vector3(x, h + 0.2, z), stone)
+	var kind := "stone_column_full" if h > 4.0 else ("stone_column_broken_a" if h > 2.0 else "stone_column_broken_b")
+	stonework.put(self, "columns", kind, Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(x, 0, z)), Color(0.8, 0.84, 0.88))
 	_collide(Vector3(0.95, h, 0.95), Vector3(x, h * 0.5, z))
 
 ## A broken wall of loose blocks: cover, and the frame on the left of the first view.
@@ -434,13 +447,13 @@ func _courtyard() -> void:
 	_ruin(Vector3(13.6, 0, 11.0), Vector3(0, 0, 0.6), [0.8, 1.1, 0.8])
 	# Lanterns on the columns, warm against the storm.
 	for p in [Vector3(10.35, 2.6, 8.0), Vector3(21.65, 2.6, 8.0), Vector3(10.35, 2.6, 18.0), Vector3(21.65, 2.6, 13.0), Vector3(21.65, 2.6, 23.0)]:
-		Fx.box(self, Vector3(0.2, 0.34, 0.2), p, _paint(EMBER, 0.5, 0.0, 3.0))
-		Fx.box(self, Vector3(0.3, 0.07, 0.3), p + Vector3(0, 0.22, 0), _paint(Color(0.07, 0.05, 0.04), 0.4, 0.7))
+		var out := 1.0 if p.x < 16 else -1.0
+		var lx := Transform3D(Basis(Vector3.UP, 0.0 if out > 0 else PI), p + Vector3(out * 0.32, -0.2, 0))
+		stonework.put(self, "props", "metal_lantern", lx)
+		stonework.put(self, "props", "glow_lantern", lx, EMBER, false)
 		_lamp(p + Vector3(0.25 if p.x < 16 else -0.25, 0, 0.2), EMBER, 1.5, 6.0)
 	# A fallen column lying in the water.
-	var k := MK.new()
-	k.cyl(Fx.pbr("block", STONE_MID, 0.5, 0.4), Vector3(0, 0.34, 0), 0.42, 3.6, Vector3.ZERO, 0, 12)
-	_place(k, Vector3(18.6, 0, 19.0), 24.0)
+	stonework.put(self, "columns", "stone_column_fallen", Transform3D(Basis(Vector3.UP, deg_to_rad(24.0)), Vector3(18.6, -0.08, 19.0)), Color(0.8, 0.84, 0.88))
 	_collide(Vector3(3.2, 0.75, 1.3), Vector3(18.6, 0.38, 19.0))
 	for p in [Vector3(4.0, 0, 27.0), Vector3(28.0, 0, 27.5)]:
 		_scan("Barrel_01", p, 0.0, 1.3)
@@ -530,26 +543,21 @@ func _greenery() -> void:
 
 func _braziers() -> void:
 	for p in [Vector3(12.0, 0, 5.6), Vector3(20.0, 0, 5.6), Vector3(9.8, 0, 25.0), Vector3(22.2, 0, 25.2)]:
-		_stone(Vector3(0.7, 1.0, 0.7), p + Vector3(0, 0.5, 0), STONE_DARK, true, true, "stone")
+		stonework.put(self, "blocks", "stone_pedestal", Transform3D(Basis.IDENTITY, p), Color(0.66, 0.7, 0.74))
+		_collide(Vector3(0.7, 1.0, 0.7), p + Vector3(0, 0.5, 0))
 		_scan("stone_fire_pit", p + Vector3(0, 1.08, 0), 0.0, 0.6)
 		_spray(p + Vector3(0, 1.2, 0), Vector3(0.2, 0.05, 0.2), 40, 0.06, Color(1.0, 0.5, 0.12, 0.8), 1.3, 0.55, 1.5)
 		_spray(p + Vector3(0, 1.4, 0), Vector3(0.15, 0.05, 0.15), 14, 0.018, Color(1.0, 0.8, 0.35, 1.0), 2.4, 1.1, 0.4)
 		_lamp(p + Vector3(0, 1.7, 0), EMBER, 2.2, 7.5, true)
 
 func _dropship() -> void:
-	var hull := _paint(Color(0.13, 0.15, 0.18), 0.35, 0.8)
-	var k := MK.new()
-	k.block(hull, Vector3.ZERO, Vector3(2.2, 0.8, 4.6), Vector3.ZERO, 0.3, 1, Vector2(0.7, 0.85), Vector2(0.85, 0.9))
-	k.block(hull, Vector3(0, -0.1, 2.9), Vector3(1.0, 0.5, 1.4), Vector3.ZERO, 0.18, 1, Vector2.ONE, Vector2(0.55, 0.6))
-	for side in [-1.0, 1.0]:
-		k.block(hull, Vector3(side * 2.6, 0.15, -0.4), Vector3(3.2, 0.14, 1.5), Vector3(0, side * 0.18, side * 0.16), 0.05)
-		k.cyl(hull, Vector3(side * 4.0, 0.35, -0.6), 0.45, 1.8, Vector3.ZERO, 2, 14, 0.55)
-		k.tube(_paint(Color(1.0, 0.35, 0.15), 0.4, 0.0, 4.0), Vector3(side * 4.0, 0.35, -1.55), 0.4, 0.22, 0.07, Vector3.ZERO, 2, 14)
-		k.block(hull, Vector3(side * 0.9, 0.7, -1.9), Vector3(0.12, 1.1, 1.0), Vector3(0, 0, -side * 0.45), 0.04)
-	for x in [-4.0, -1.1, 1.1, 4.0]:
-		k.sphere(_paint(Color(1.0, 0.25, 0.18), 0.4, 0.0, 5.0), Vector3(x, -0.15, 0.2), Vector3(0.09, 0.09, 0.09))
-	k.block(_paint(Color(1.0, 0.2, 0.15), 0.3, 0.0, 3.0), Vector3(0, 0.12, 2.35), Vector3(0.8, 0.07, 0.05))
-	var ship := _place(k, Vector3(22.0, 14.5, 7.0), -30.0)
+	var ship := Node3D.new()
+	ship.position = Vector3(22.0, 14.5, 7.0)
+	ship.rotation.y = deg_to_rad(-30.0)
+	add_child(ship)
+	stonework.put(ship, "dropship", "hull_ship", Transform3D.IDENTITY, Color(1, 1, 1), false)
+	stonework.put(ship, "dropship", "glow_engine", Transform3D.IDENTITY, Color(1.0, 0.4, 0.15), false)
+	stonework.put(ship, "dropship", "red_ship", Transform3D.IDENTITY, Color(1.0, 0.18, 0.12), false)
 	var bob := ship.create_tween().set_loops()
 	bob.tween_property(ship, "position", Vector3(20.8, 15.0, 7.6), 4.0).set_trans(Tween.TRANS_SINE)
 	bob.tween_property(ship, "position", Vector3(22.0, 14.5, 7.0), 4.0).set_trans(Tween.TRANS_SINE)
