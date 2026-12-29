@@ -1,9 +1,30 @@
 extends CharacterBody3D
 ## Battle droid. Sees in a cone, hears noises, shares sightings, takes cover and flanks.
+##
+## The body is a small procedural rig (no skeleton resource): two-bone IK legs driven by a
+## walk cycle, IK arms that keep both hands on the blaster while it blends between a low
+## carry and a shouldered aim, springs for hit reactions, and a staged collapse on death.
+## Every part mesh is built once by MeshKit and shared by all droids.
 
 signal destroyed(droid)
 
+const MK := preload("res://scripts/meshkit.gd")
+
 enum S { PATROL, INVESTIGATE, ENGAGE, COVER, FLANK, SEARCH }
+
+const HIP_Y := 0.95
+const HIP_X := 0.12
+const THIGH := 0.44
+const SHIN := 0.44
+const ANKLE := 0.09
+const UPPER := 0.29
+const FORE := 0.28
+const SIDE := [-1.0, 1.0]  # index 0 is the droid's right (it faces +Z), 1 its left
+const WRIST := Vector3(0, 0, -0.075)
+const LOW_POS := Vector3(-0.04, 0.0, 0.24)
+const LOW_ROT := Vector3(0.5, 0.5, 0.15)
+const AIM_POS := Vector3(-0.1, 0.14, 0.26)
+const EYE_IDLE := Color(0.3, 0.7, 1.0)
 
 var nav
 var squad
@@ -30,6 +51,46 @@ var _eye: MeshInstance3D
 var _gun_tip: Node3D
 var _flinch := 0.0
 
+# Rig.
+var _hips: Node3D
+var _spine: Node3D
+var _chest: Node3D
+var _neck: Node3D
+var _head: Node3D
+var _gun: Node3D
+var _shins: Array[Node3D] = []
+var _feet: Array[Node3D] = []
+var _upper: Array[Node3D] = []
+var _fore: Array[Node3D] = []
+var _hands: Array[Node3D] = []
+var _grips: Array[Transform3D] = []
+
+# Animation state. Everything eases toward a goal so state changes never snap.
+var _idle := 0.0
+var _speed := 0.0
+var _move := 0.0
+var _turn_rate := 0.0
+var _aim := 0.0
+var _aim_dir := Vector2.ZERO
+var _look := Vector2.ZERO
+var _recoil := 0.0
+var _hit := Vector3.ZERO
+var _hit_v := Vector3.ZERO
+var _nod := Vector2.ZERO
+var _nod_v := Vector2.ZERO
+var _push := Vector3.ZERO
+var _push_v := Vector3.ZERO
+
+# Death.
+var _dead := -1.0
+var _fall := Vector3(0, 0, -1)
+var _twist := 0.0
+var _landed := false
+var _settled := false
+var _death_hips := Vector3.ZERO
+var _death_feet: Array[Vector3] = []
+var _death_hands: Array[Transform3D] = []
+
 func _ready() -> void:
 	add_to_group("droids")
 	collision_layer = 4
@@ -43,35 +104,257 @@ func _ready() -> void:
 	add_child(col)
 	_model()
 	Fx.noise.connect(_on_noise)
+	_idle = randf() * 10.0
+	_animate(0.0)
+
+# --- model -------------------------------------------------------------------------------
 
 func _model() -> void:
 	_body = Node3D.new()
 	add_child(_body)
-	var shell := Fx.mat(Color(0.66, 0.55, 0.37), 0.45, 0.6, 0.0, 0.35)
-	var joint := Fx.mat(Color(0.14, 0.13, 0.12), 0.5, 0.8)
-	for side in [-0.13, 0.13]:
-		var leg := Node3D.new()
-		leg.position = Vector3(side, 0.92, 0)
-		_body.add_child(leg)
-		Fx.box(leg, Vector3(0.09, 0.44, 0.1), Vector3(0, -0.22, 0), shell)
-		Fx.box(leg, Vector3(0.07, 0.07, 0.07), Vector3(0, -0.46, 0), joint)
-		Fx.box(leg, Vector3(0.08, 0.4, 0.09), Vector3(0, -0.68, -0.02), shell)
-		Fx.box(leg, Vector3(0.13, 0.06, 0.24), Vector3(0, -0.89, 0.05), joint)
-		_legs.append(leg)
-	Fx.box(_body, Vector3(0.3, 0.12, 0.18), Vector3(0, 0.95, 0), joint)
-	Fx.box(_body, Vector3(0.08, 0.22, 0.08), Vector3(0, 1.1, 0), joint)
-	Fx.box(_body, Vector3(0.44, 0.36, 0.24), Vector3(0, 1.36, 0), shell)
-	Fx.box(_body, Vector3(0.3, 0.3, 0.14), Vector3(0, 1.36, -0.18), joint)
-	Fx.box(_body, Vector3(0.06, 0.1, 0.06), Vector3(0, 1.57, 0), joint)
-	Fx.box(_body, Vector3(0.2, 0.17, 0.3), Vector3(0, 1.69, 0.04), shell)
-	_eye = Fx.box(_body, Vector3(0.15, 0.035, 0.02), Vector3(0, 1.7, 0.195), Fx.mat(Color(0.3, 0.7, 1.0), 0.3, 0.0, 4.0))
-	for side in [-0.27, 0.27]:
-		Fx.box(_body, Vector3(0.07, 0.3, 0.08), Vector3(side, 1.33, 0.05), shell).rotation.x = -0.5
-		Fx.box(_body, Vector3(0.06, 0.06, 0.32), Vector3(side * 0.75, 1.21, 0.27), shell).rotation.y = -side * 0.9
-	Fx.box(_body, Vector3(0.07, 0.1, 0.62), Vector3(0.05, 1.22, 0.46), joint)
+	_hips = _bone(_body, "pelvis", Vector3(0, HIP_Y, 0))
+	_spine = _bone(_hips, "spine", Vector3(0, 0.07, 0))
+	_chest = _bone(_spine, "chest", Vector3(0, 0.18, 0))
+	_neck = _bone(_chest, "neck", Vector3(0, 0.33, -0.01))
+	_head = _bone(_neck, "head", Vector3(0, 0.06, 0))
+	_eye = MeshInstance3D.new()
+	_eye.mesh = _mesh("eye")
+	_eye.material_override = Fx.mat(EYE_IDLE, 0.3, 0.0, 4.0)
+	_eye.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_head.add_child(_eye)
+	for i in 2:
+		_legs.append(_bone(_body, "thigh", Vector3.ZERO))
+		_shins.append(_bone(_body, "shin", Vector3.ZERO))
+		_feet.append(_bone(_body, "foot", Vector3.ZERO))
+		_upper.append(_bone(_chest, "upper", Vector3.ZERO))
+		_fore.append(_bone(_chest, "fore", Vector3.ZERO))
+		_hands.append(_bone(_chest, "hand_r" if i == 0 else "hand_l", Vector3.ZERO))
+	_gun = _bone(_chest, "blaster", LOW_POS)
 	_gun_tip = Node3D.new()
-	_gun_tip.position = Vector3(0.05, 1.23, 0.82)
-	_body.add_child(_gun_tip)
+	_gun_tip.position = Vector3(0, 0.095, 0.45)
+	_gun.add_child(_gun_tip)
+	# Trigger hand on the raked pistol grip, support hand under the fore-end.
+	_grips = [
+		Transform3D(Basis.from_euler(Vector3(0.25, 0, 0)), Vector3.ZERO),
+		Transform3D(Basis.from_euler(Vector3(-PI * 0.5, 0, 0)), Vector3(0, 0.05, 0.19)),
+	]
+
+func _bone(parent: Node3D, part: String, pos: Vector3) -> Node3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _mesh(part)
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+func _mesh(part: String) -> ArrayMesh:
+	var key := "droid/" + part
+	var m := MK.cached(key)
+	if m == null:
+		m = MK.store(key, _make(part))
+	return m
+
+static func _mat(kind: String) -> StandardMaterial3D:
+	match kind:
+		"shell": return MK.mat(Color(0.5, 0.53, 0.5), 0.42, 0.45, 0.0, 0.22)
+		"shell2": return MK.mat(Color(0.27, 0.3, 0.31), 0.45, 0.5, 0.0, 0.2)
+		"accent": return MK.mat(Color(0.86, 0.43, 0.1), 0.5, 0.25, 0.0, 0.15)
+		"frame": return MK.mat(Color(0.075, 0.08, 0.085), 0.55, 0.65)
+		"steel": return MK.mat(Color(0.72, 0.74, 0.76), 0.28, 0.8)
+		"rubber": return MK.mat(Color(0.035, 0.035, 0.035), 0.9)
+		"cell": return MK.mat(Color(1.0, 0.45, 0.12), 0.4, 0.0, 3.0)
+		"gun": return MK.mat(Color(0.15, 0.16, 0.17), 0.4, 0.55, 0.0, 0.15)
+		"poly": return MK.mat(Color(0.06, 0.06, 0.065), 0.75, 0.0)
+		"copper": return MK.mat(Color(0.75, 0.42, 0.2), 0.35, 0.85)
+		"red": return MK.mat(Color(1.0, 0.18, 0.08), 0.4, 0.0, 4.0)
+		"white": return MK.mat(Color(1, 1, 1), 0.3)
+	return MK.mat(Color.MAGENTA)
+
+## Part meshes, in bone space. Limb bones run down their local -Y from the joint, +Z faces
+## the way the joint bends out (knee cap / elbow point), local X is the hinge axis.
+func _make(part: String) -> ArrayMesh:
+	var b := MK.new()
+	var shell := _mat("shell")
+	var shell2 := _mat("shell2")
+	var accent := _mat("accent")
+	var frame := _mat("frame")
+	var steel := _mat("steel")
+	var rubber := _mat("rubber")
+	match part:
+		"pelvis":
+			b.block(frame, Vector3(0, 0, 0), Vector3(0.24, 0.1, 0.15), Vector3.ZERO, 0.02)
+			b.block(frame, Vector3(0, 0.048, 0), Vector3(0.26, 0.03, 0.17), Vector3.ZERO, 0.008)
+			for s in [-1.0, 1.0]:
+				b.block(shell, Vector3(s * 0.19, -0.03, 0), Vector3(0.04, 0.12, 0.14), Vector3(0, 0, -s * 0.12), 0.012)
+				b.cyl(frame, Vector3(s * 0.13, -0.03, 0), 0.045, 0.1, Vector3.ZERO, 0, 12)
+				b.cyl(accent, Vector3(s * 0.214, -0.03, 0), 0.028, 0.012, Vector3(0, 0, -s * 0.12), 0, 12)
+			# Front and back tassets flare out over the hips.
+			b.block(shell, Vector3(0, -0.04, 0.09), Vector3(0.16, 0.13, 0.025), Vector3(-0.2, 0, 0), 0.01, 1, Vector2(0.8, 1), Vector2.ONE)
+			b.block(accent, Vector3(0, -0.085, 0.1), Vector3(0.1, 0.022, 0.032), Vector3(-0.2, 0, 0), 0.004)
+			b.block(shell2, Vector3(0, -0.03, -0.09), Vector3(0.18, 0.11, 0.025), Vector3(0.2, 0, 0), 0.01, 1, Vector2(0.85, 1), Vector2.ONE)
+		"spine":
+			for i in 3:
+				b.cyl(frame, Vector3(0, 0.02 + i * 0.055, 0), 0.055, 0.025, Vector3.ZERO, 1, 12)
+				b.cyl(steel, Vector3(0, 0.047 + i * 0.055, 0), 0.034, 0.03, Vector3.ZERO, 1, 10)
+			b.block(shell2, Vector3(0, 0.1, 0.06), Vector3(0.13, 0.1, 0.025), Vector3(0.08, 0, 0), 0.008)
+			b.block(frame, Vector3(0, 0.045, 0.062), Vector3(0.14, 0.012, 0.03))
+			for s in [-1.0, 1.0]:
+				b.cable(rubber, PackedVector3Array([Vector3(s * 0.075, -0.02, 0.025), Vector3(s * 0.098, 0.08, 0.04), Vector3(s * 0.085, 0.2, 0.035)]), 0.011)
+		"chest":
+			b.block(frame, Vector3(0, 0.15, -0.01), Vector3(0.28, 0.28, 0.19), Vector3.ZERO, 0.02)
+			b.block(shell, Vector3(0, 0.2, 0.005), Vector3(0.36, 0.25, 0.23), Vector3.ZERO, 0.03, 1, Vector2(0.68, 0.8), Vector2.ONE)
+			b.block(shell, Vector3(0, 0.2, 0.125), Vector3(0.24, 0.17, 0.05), Vector3(-0.22, 0, 0), 0.015, 1, Vector2(0.75, 1), Vector2.ONE)
+			for s in [-1.0, 1.0]:
+				b.block(accent, Vector3(s * 0.042, 0.15, 0.158), Vector3(0.085, 0.022, 0.016), Vector3(-0.22, 0, s * 0.45), 0.004)
+				# Side vents follow the tapered flank.
+				for k in 3:
+					var y := 0.16 + k * 0.035
+					var half := 0.18 * lerpf(0.68, 1.0, (y - 0.075) / 0.25)
+					b.block(frame, Vector3(s * (half - 0.002), y, 0.02), Vector3(0.02, 0.014, 0.1))
+				b.sphere(frame, Vector3(s * 0.2, 0.25, -0.01), Vector3.ONE * 0.055)
+				# Shoulder plates.
+				b.base = Transform3D(Basis.from_euler(Vector3(0, 0, -s * 0.38)), Vector3(s * 0.235, 0.33, -0.005))
+				b.block(shell, Vector3.ZERO, Vector3(0.14, 0.05, 0.18), Vector3.ZERO, 0.016, 1, Vector2.ONE, Vector2(0.8, 0.85))
+				b.block(accent, Vector3(0, -0.02, 0), Vector3(0.146, 0.014, 0.186), Vector3.ZERO, 0.004)
+				b.block(shell2, Vector3(s * 0.02, 0.03, 0), Vector3(0.05, 0.016, 0.12), Vector3.ZERO, 0.006)
+				b.base = Transform3D.IDENTITY
+				# Hoses from the power pack round to the spine.
+				b.cable(rubber, PackedVector3Array([Vector3(s * 0.11, 0.09, -0.15), Vector3(s * 0.15, 0.03, -0.09), Vector3(s * 0.08, -0.03, -0.02)]), 0.01)
+				b.cyl(steel, Vector3(s * 0.1, 0.19, -0.205), 0.024, 0.2)
+				b.cyl(frame, Vector3(s * 0.1, 0.085, -0.205), 0.03, 0.02)
+				b.cyl(frame, Vector3(s * 0.1, 0.295, -0.205), 0.03, 0.02)
+			b.cyl(frame, Vector3(0, 0.33, -0.01), 0.07, 0.04, Vector3.ZERO, 1, 14)
+			b.tube(steel, Vector3(0, 0.35, -0.01), 0.06, 0.045, 0.012)
+			b.block(shell2, Vector3(0, 0.33, -0.085), Vector3(0.2, 0.06, 0.06), Vector3(0.3, 0, 0), 0.012)
+			# Power pack on the back with glowing cell slots and an antenna.
+			b.block(shell2, Vector3(0, 0.19, -0.145), Vector3(0.25, 0.25, 0.1), Vector3.ZERO, 0.02)
+			for k in 3:
+				b.block(_mat("cell"), Vector3(0, 0.14 + k * 0.035, -0.196), Vector3(0.12, 0.012, 0.01))
+			b.cyl(steel, Vector3(0.09, 0.44, -0.16), 0.005, 0.25)
+			b.sphere(accent, Vector3(0.09, 0.57, -0.16), Vector3.ONE * 0.012)
+			b.cyl(frame, Vector3(0.09, 0.325, -0.16), 0.014, 0.025)
+		"neck":
+			b.cyl(frame, Vector3(0, 0.03, 0), 0.035, 0.07, Vector3.ZERO, 1, 12)
+			b.cyl(steel, Vector3(0, 0.03, 0), 0.042, 0.015, Vector3.ZERO, 1, 12)
+			for s in [-1.0, 1.0]:
+				b.rod(steel, Vector3(s * 0.045, -0.01, 0.02), Vector3(s * 0.03, 0.075, 0.035), 0.006)
+		"head":
+			b.block(shell, Vector3(0, 0.095, -0.005), Vector3(0.2, 0.14, 0.21), Vector3.ZERO, 0.035, 1, Vector2.ONE, Vector2(0.78, 0.8))
+			b.block(frame, Vector3(0, 0.09, 0.085), Vector3(0.18, 0.06, 0.05), Vector3.ZERO, 0.01)
+			b.block(shell, Vector3(0, 0.138, 0.085), Vector3(0.2, 0.035, 0.08), Vector3(0.3, 0, 0), 0.012)
+			b.block(shell, Vector3(0, 0.045, 0.07), Vector3(0.15, 0.045, 0.1), Vector3(-0.15, 0, 0), 0.012, 2, Vector2.ONE, Vector2(0.75, 0.8))
+			for x in [-0.03, 0.0, 0.03]:
+				b.block(frame, Vector3(x, 0.04, 0.117), Vector3(0.012, 0.026, 0.012))
+			b.tube(frame, Vector3(-0.045, 0.092, 0.112), 0.028, 0.019, 0.012, Vector3.ZERO, 2, 16)
+			b.block(shell2, Vector3(0, 0.172, -0.02), Vector3(0.03, 0.02, 0.15), Vector3.ZERO, 0.006)
+			b.block(frame, Vector3(0, 0.07, -0.1), Vector3(0.12, 0.08, 0.05), Vector3.ZERO, 0.01)
+			for s in [-1.0, 1.0]:
+				b.cyl(frame, Vector3(s * 0.104, 0.09, -0.01), 0.036, 0.03, Vector3.ZERO, 0, 14)
+				b.cyl(accent, Vector3(s * 0.121, 0.09, -0.01), 0.022, 0.008, Vector3.ZERO, 0, 12)
+			b.rod(steel, Vector3(0.07, 0.15, -0.06), Vector3(0.085, 0.235, -0.1), 0.004)
+			b.sphere(frame, Vector3(0.085, 0.235, -0.1), Vector3.ONE * 0.008)
+		"eye":
+			# Wide visor slit plus one round sensor lens; recoloured through material_override.
+			var e := _mat("white")
+			b.block(e, Vector3(0, 0.092, 0.112), Vector3(0.15, 0.018, 0.008), Vector3.ZERO, 0.003)
+			b.cyl(e, Vector3(-0.045, 0.092, 0.113), 0.019, 0.012, Vector3.ZERO, 2, 16)
+		"thigh":
+			b.cyl(frame, Vector3.ZERO, 0.048, 0.09, Vector3.ZERO, 0, 12)
+			b.block(frame, Vector3(0, -0.22, 0), Vector3(0.06, 0.4, 0.06), Vector3.ZERO, 0.01)
+			b.block(shell, Vector3(0, -0.17, 0.012), Vector3(0.115, 0.27, 0.11), Vector3.ZERO, 0.018, 1, Vector2(0.78, 0.82), Vector2.ONE)
+			b.block(shell2, Vector3(0, -0.045, 0.012), Vector3(0.125, 0.04, 0.12), Vector3.ZERO, 0.01)
+			b.block(accent, Vector3(0, -0.2, 0.065), Vector3(0.05, 0.1, 0.012), Vector3.ZERO, 0.004)
+			b.cyl(frame, Vector3(0, -0.13, -0.065), 0.02, 0.14)
+			b.cyl(steel, Vector3(0, -0.29, -0.06), 0.011, 0.2)
+			b.cyl(frame, Vector3(0, -0.05, -0.062), 0.012, 0.05, Vector3.ZERO, 0, 8)
+			b.cyl(frame, Vector3(0, -0.44, 0), 0.045, 0.11, Vector3.ZERO, 0, 12)
+			b.cyl(steel, Vector3(0, -0.44, 0), 0.02, 0.126, Vector3.ZERO, 0, 8)
+		"shin":
+			b.block(shell, Vector3(0, 0.0, 0.055), Vector3(0.1, 0.09, 0.04), Vector3(-0.2, 0, 0), 0.012)
+			b.block(accent, Vector3(0, 0.005, 0.077), Vector3(0.04, 0.04, 0.012), Vector3(-0.2, 0, 0), 0.004)
+			b.block(frame, Vector3(0, -0.22, 0), Vector3(0.055, 0.4, 0.055), Vector3.ZERO, 0.01)
+			b.block(shell, Vector3(0, -0.2, 0.022), Vector3(0.1, 0.28, 0.075), Vector3.ZERO, 0.016, 1, Vector2(0.7, 0.75), Vector2.ONE)
+			b.block(shell2, Vector3(0, -0.2, -0.035), Vector3(0.07, 0.22, 0.04), Vector3.ZERO, 0.01)
+			b.cyl(frame, Vector3(0, -0.12, -0.055), 0.024, 0.12)
+			b.cyl(steel, Vector3(0, -0.25, -0.055), 0.01, 0.16)
+			b.cyl(frame, Vector3(0, -0.44, 0), 0.036, 0.1, Vector3.ZERO, 0, 10)
+			b.cable(rubber, PackedVector3Array([Vector3(0.05, -0.06, 0.0), Vector3(0.062, -0.15, -0.03), Vector3(0.04, -0.26, -0.05)]), 0.007)
+		"foot":
+			b.block(frame, Vector3(0, -0.035, 0), Vector3(0.07, 0.06, 0.07), Vector3.ZERO, 0.01)
+			b.block(shell, Vector3(0, -0.06, 0.05), Vector3(0.12, 0.05, 0.2), Vector3.ZERO, 0.014, 2, Vector2.ONE, Vector2(0.85, 0.6), Vector2(0, -0.01))
+			b.block(shell2, Vector3(0, -0.07, 0.165), Vector3(0.115, 0.03, 0.07), Vector3.ZERO, 0.01)
+			b.block(frame, Vector3(0, -0.066, -0.075), Vector3(0.09, 0.04, 0.06), Vector3.ZERO, 0.01)
+			b.block(rubber, Vector3(0, -0.083, 0.045), Vector3(0.13, 0.016, 0.3), Vector3.ZERO, 0.005)
+			b.block(accent, Vector3(0, -0.04, 0.09), Vector3(0.04, 0.012, 0.06), Vector3(-0.12, 0, 0), 0.003)
+		"upper":
+			b.sphere(frame, Vector3.ZERO, Vector3.ONE * 0.05)
+			b.block(frame, Vector3(0, -0.15, 0), Vector3(0.05, 0.26, 0.05), Vector3.ZERO, 0.008)
+			b.block(shell, Vector3(0, -0.12, 0), Vector3(0.085, 0.17, 0.085), Vector3.ZERO, 0.014, 1, Vector2(0.82, 0.82), Vector2.ONE)
+			b.block(accent, Vector3(0, -0.06, 0), Vector3(0.092, 0.022, 0.092), Vector3.ZERO, 0.006)
+			b.cyl(frame, Vector3(0, -0.29, 0), 0.036, 0.085, Vector3.ZERO, 0, 12)
+			b.cyl(frame, Vector3(0, -0.1, -0.05), 0.016, 0.08)
+			b.rod(steel, Vector3(0, -0.06, -0.05), Vector3(0, -0.26, -0.035), 0.008)
+		"fore":
+			b.block(frame, Vector3(0, -0.14, 0), Vector3(0.045, 0.25, 0.045), Vector3.ZERO, 0.008)
+			b.block(shell, Vector3(0, -0.12, 0.004), Vector3(0.082, 0.17, 0.08), Vector3.ZERO, 0.014, 1, Vector2(0.78, 0.8), Vector2.ONE)
+			b.block(shell2, Vector3(0, -0.02, 0.035), Vector3(0.055, 0.05, 0.04), Vector3.ZERO, 0.01)
+			b.block(accent, Vector3(0, -0.17, 0.004), Vector3(0.078, 0.018, 0.078), Vector3.ZERO, 0.005)
+			b.cyl(frame, Vector3(0, -0.272, 0), 0.026, 0.04)
+			b.cable(rubber, PackedVector3Array([Vector3(0.035, -0.03, -0.02), Vector3(0.045, -0.14, -0.03), Vector3(0.03, -0.25, -0.02)]), 0.006)
+		"hand_r", "hand_l":
+			# Clamp hand round a grip running along local Y through the origin.
+			if part == "hand_l":
+				b.base = Transform3D(Basis.from_scale(Vector3(-1, 1, 1)), Vector3.ZERO)
+			b.block(frame, Vector3(0, 0, -0.035), Vector3(0.05, 0.075, 0.028), Vector3.ZERO, 0.008)
+			b.block(shell2, Vector3(0, 0, -0.053), Vector3(0.046, 0.065, 0.012), Vector3.ZERO, 0.004)
+			b.cyl(frame, Vector3(0, 0, -0.062), 0.02, 0.03, Vector3.ZERO, 2)
+			for k in 3:
+				var y := 0.024 - k * 0.024
+				b.block(frame, Vector3(0.03, y, -0.01), Vector3(0.016, 0.018, 0.045), Vector3.ZERO, 0.004)
+				b.block(frame, Vector3(0.012, y, 0.026), Vector3(0.04, 0.017, 0.016), Vector3.ZERO, 0.004)
+				b.sphere(steel, Vector3(0.03, y, 0.015), Vector3.ONE * 0.009, Vector3.ZERO, 8, 4)
+			b.block(frame, Vector3(-0.03, 0.02, 0.0), Vector3(0.016, 0.02, 0.05), Vector3(0, 0.2, 0), 0.004)
+			b.block(shell2, Vector3(-0.032, 0.02, -0.01), Vector3(0.02, 0.024, 0.02), Vector3(0, 0.2, 0), 0.004)
+		"blaster":
+			_make_blaster(b)
+	return b.build()
+
+## The droid's rifle: boxy receiver with a vented shroud, a copper-wound capacitor round the
+## barrel, a ring emitter, a slanted power cell, skeleton stock and a small red optic.
+## Origin is the centre of the pistol grip, muzzle toward +Z.
+func _make_blaster(b) -> void:
+	var gun := _mat("gun")
+	var poly := _mat("poly")
+	var steel := _mat("steel")
+	var copper := _mat("copper")
+	var red := _mat("red")
+	b.block(poly, Vector3(0, -0.005, 0), Vector3(0.032, 0.095, 0.042), Vector3(0.25, 0, 0), 0.008)
+	b.block(gun, Vector3(0, 0.083, 0.07), Vector3(0.05, 0.075, 0.26), Vector3.ZERO, 0.008)
+	b.block(gun, Vector3(0, 0.135, 0.13), Vector3(0.056, 0.035, 0.24), Vector3.ZERO, 0.01, 2, Vector2.ONE, Vector2(0.85, 0.75))
+	for z in [0.07, 0.1, 0.13, 0.16]:
+		b.block(poly, Vector3(0, 0.135, z), Vector3(0.06, 0.008, 0.018))
+	b.cyl(steel, Vector3(0, 0.095, 0.31), 0.012, 0.2, Vector3.ZERO, 2, 10)
+	b.cyl(gun, Vector3(0, 0.095, 0.26), 0.018, 0.12, Vector3.ZERO, 2, 12)
+	for z in [0.215, 0.24, 0.265, 0.29]:
+		b.cyl(copper, Vector3(0, 0.095, z), 0.021, 0.008, Vector3.ZERO, 2, 12)
+	b.cyl(red, Vector3(0, 0.095, 0.386), 0.02, 0.008, Vector3.ZERO, 2, 14)
+	b.tube(gun, Vector3(0, 0.095, 0.41), 0.023, 0.01, 0.04, Vector3.ZERO, 2, 14)
+	b.cyl(red, Vector3(0, 0.095, 0.4), 0.0095, 0.003, Vector3.ZERO, 2, 10)
+	b.block(gun, Vector3(0, 0.05, 0.24), Vector3(0.045, 0.06, 0.14), Vector3.ZERO, 0.008)
+	for z in [0.2, 0.23, 0.26, 0.29]:
+		b.block(poly, Vector3(0, 0.02, z), Vector3(0.04, 0.008, 0.016))
+	b.block(poly, Vector3(0, 0.0, 0.11), Vector3(0.03, 0.09, 0.045), Vector3(0.15, 0, 0), 0.006)
+	b.block(_mat("cell"), Vector3(0, -0.004, 0.134), Vector3(0.022, 0.05, 0.006), Vector3(0.15, 0, 0))
+	b.block(poly, Vector3(0, 0.022, 0.055), Vector3(0.01, 0.006, 0.07))
+	b.block(poly, Vector3(0, 0.034, 0.088), Vector3(0.01, 0.026, 0.006))
+	b.block(steel, Vector3(0, 0.035, 0.05), Vector3(0.006, 0.022, 0.008), Vector3(0.3, 0, 0))
+	b.block(gun, Vector3(0, 0.1, -0.1), Vector3(0.016, 0.016, 0.12), Vector3.ZERO, 0.004)
+	b.rod(poly, Vector3(0, 0.03, -0.035), Vector3(0, 0.06, -0.15), 0.008)
+	b.block(poly, Vector3(0, 0.075, -0.162), Vector3(0.04, 0.095, 0.025), Vector3.ZERO, 0.008)
+	b.block(gun, Vector3(0, 0.172, 0.06), Vector3(0.03, 0.032, 0.07), Vector3.ZERO, 0.006)
+	b.cyl(red, Vector3(0, 0.174, 0.096), 0.011, 0.004, Vector3.ZERO, 2, 12)
+	b.block(_mat("accent"), Vector3(0.026, 0.083, 0.0), Vector3(0.002, 0.02, 0.05))
+
+# --- behaviour (unchanged) ---------------------------------------------------------------
 
 func head() -> Vector3:
 	return global_position + Vector3.UP * 1.68
@@ -88,7 +371,7 @@ func set_state(s: S) -> void:
 	state = s
 	state_time = 0.0
 	match s:
-		S.PATROL: _set_eye(Color(0.3, 0.7, 1.0))
+		S.PATROL: _set_eye(EYE_IDLE)
 		S.INVESTIGATE, S.SEARCH: _set_eye(Color(1.0, 0.75, 0.15))
 		_: _set_eye(Color(1.0, 0.12, 0.08))
 
@@ -129,6 +412,7 @@ func can_see() -> bool:
 
 func _physics_process(delta: float) -> void:
 	if health <= 0.0:
+		_animate_death(delta)
 		return
 	state_time += delta
 	think -= delta
@@ -157,16 +441,14 @@ func _physics_process(delta: float) -> void:
 	elif state == S.INVESTIGATE or state == S.SEARCH:
 		look_dir = facing.rotated(Vector3.UP, delta * 1.8)
 	look_dir.y = 0
+	var turned := 0.0
 	if look_dir.length() > 0.01:
 		var turn := facing.signed_angle_to(look_dir.normalized(), Vector3.UP)
-		facing = facing.rotated(Vector3.UP, clampf(turn, -delta * 6.0, delta * 6.0))
+		turned = clampf(turn, -delta * 6.0, delta * 6.0)
+		facing = facing.rotated(Vector3.UP, turned)
+	_turn_rate = lerpf(_turn_rate, turned / maxf(delta, 0.0001), 1.0 - exp(-delta * 10.0))
 	_body.rotation.y = atan2(facing.x, facing.z)
-	_body.rotation.x = -_flinch * 0.25
-	_walk += moving.length() * delta * 4.2
-	var swing := sin(_walk) * 0.55 if moving.length() > 0.1 else 0.0
-	_legs[0].rotation.x = swing
-	_legs[1].rotation.x = -swing
-	_body.position.y = absf(cos(_walk)) * 0.03 if moving.length() > 0.1 else 0.0
+	_animate(delta)
 	if sees and awareness >= 1.0:
 		_shoot(delta)
 
@@ -253,6 +535,7 @@ func _shoot(delta: float) -> void:
 		burst_left = randi_range(2, 4)
 	burst_left -= 1
 	shoot_wait = 0.16 if burst_left > 0 else randf_range(0.6, 1.1)
+	_recoil = 1.0
 	var from := _gun_tip.global_position
 	var aim: Vector3 = player.eye() - Vector3.UP * 0.35
 	var d := from.distance_to(aim)
@@ -278,6 +561,7 @@ func take_hit(damage: float, point: Vector3, dir: Vector3) -> void:
 	var headshot := point.y - global_position.y > 1.55
 	health -= damage * (3.0 if headshot else 1.0)
 	_flinch = 1.0
+	_react(damage, point, dir, headshot)
 	Fx.burst(point, Color(1.0, 0.75, 0.25), 14, 3.5, 0.025, 0.35)
 	if health <= 0.0:
 		_die(dir)
@@ -288,16 +572,244 @@ func take_hit(damage: float, point: Vector3, dir: Vector3) -> void:
 	if can_see():
 		squad.report(player.global_position, self)
 
+## Kick the torso, head and pelvis springs away from the shot. An off-centre hit also twists.
+func _react(damage: float, point: Vector3, dir: Vector3, headshot: bool) -> void:
+	var inv := _body.global_transform.basis.inverse()
+	var ld := inv * dir
+	var lp := _body.to_local(point)
+	var k := clampf(damage / 35.0, 0.4, 1.6)
+	var twist := clampf(lp.z * ld.x - lp.x * ld.z, -0.3, 0.3)
+	_hit_v += Vector3(ld.z * 6.0, twist * 30.0, -ld.x * 6.0) * k
+	_push_v += Vector3(ld.x, 0, ld.z) * 0.9 * k
+	if headshot:
+		_nod_v += Vector2(ld.z * 14.0, -ld.x * 14.0) * k
+	else:
+		_nod_v += Vector2(ld.z * 4.0, -ld.x * 4.0) * k
+
 func _die(dir: Vector3) -> void:
 	remove_from_group("droids")
 	destroyed.emit(self)
 	Fx.play("thunk", head(), 4.0)
-	Fx.burst(global_position + Vector3.UP * 1.3, Color(0.66, 0.55, 0.37), 18, 4.0, 0.09, 1.0)
+	Fx.burst(_neck.global_position, Color(1.0, 0.6, 0.2), 16, 3.0, 0.02, 0.5)
+	Fx.burst(global_position + Vector3.UP * 1.3, Color(0.5, 0.53, 0.5), 14, 3.5, 0.06, 0.9)
 	collision_layer = 0
 	collision_mask = 0
-	var tw := create_tween()
-	var axis := Vector3(dir.z, 0, -dir.x).normalized()
-	if axis.length() < 0.5:
-		axis = Vector3.RIGHT
-	tw.tween_property(_body, "quaternion", Quaternion(axis, 1.45) * _body.quaternion, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_eye.material_override = Fx.mat(Color(0.05, 0.05, 0.05))
+	# Fall away from the shot, with a little randomness so a squad doesn't drop in step.
+	var ld := _body.global_transform.basis.inverse() * dir
+	_fall = Vector3(ld.x, 0, ld.z)
+	if _fall.length() < 0.1:
+		_fall = Vector3(0, 0, -1)
+	_fall = _fall.normalized().rotated(Vector3.UP, randf_range(-0.35, 0.35))
+	_twist = randf_range(-0.5, 0.5)
+	_dead = 0.0
+	_death_hips = _hips.position
+	_death_feet = [_feet[0].position, _feet[1].position]
+	_death_hands = [_hands[0].transform, _hands[1].transform]
+	# Drop the blaster: it leaves the hands and clatters to the floor.
+	_gun.reparent(_body)
+	var rest := _gun.position + _fall * 0.35 + Vector3(randf_range(-0.15, 0.15), 0, randf_range(-0.15, 0.15))
+	rest.y = 0.035
+	var lie := Basis.from_euler(Vector3(0, randf() * TAU, PI * 0.5 * (1.0 if randf() < 0.5 else -1.0)))
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(_gun, "position", rest, 0.7).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_gun, "quaternion", lie.get_rotation_quaternion(), 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+# --- animation ---------------------------------------------------------------------------
+
+func _springs(delta: float) -> void:
+	_hit_v += (-_hit * 150.0 - _hit_v * 12.0) * delta
+	_hit += _hit_v * delta
+	_hit = _hit.clamp(Vector3.ONE * -0.7, Vector3.ONE * 0.7)
+	_nod_v += (-_nod * 120.0 - _nod_v * 9.0) * delta
+	_nod += _nod_v * delta
+	_nod = _nod.clamp(Vector2.ONE * -0.8, Vector2.ONE * 0.8)
+	_push_v += (-_push * 90.0 - _push_v * 13.0) * delta
+	_push += _push_v * delta
+	_push = _push.clamp(Vector3.ONE * -0.15, Vector3.ONE * 0.15)
+
+func _aim_point() -> Vector3:
+	if sees and player != null:
+		return player.eye() - Vector3.UP * 0.35
+	if squad != null and state in [S.ENGAGE, S.COVER] and squad.has_contact():
+		return squad.last_known + Vector3.UP * 1.2
+	return global_position + facing * 6.0 + Vector3.UP * 1.1
+
+func _animate(delta: float) -> void:
+	_idle += delta
+	_springs(delta)
+	_recoil = maxf(0.0, _recoil - delta * 7.0)
+	var flat := Vector2(velocity.x, velocity.z).length()
+	_speed = lerpf(_speed, flat, 1.0 - exp(-delta * 6.0))
+	# Turning on the spot still steps the feet.
+	var stepping := maxf(_speed, absf(_turn_rate) * 0.35)
+	_move = move_toward(_move, 1.0 if stepping > 0.25 else 0.0, delta * 3.0)
+	var freq := clampf(1.25 + (_speed - 1.4) * 0.56, 1.1, 2.4)
+	if _move > 0.0:
+		_walk = fmod(_walk + freq * delta, 1.0)
+	var stride := clampf(_speed * 0.5 / freq, 0.0, 0.72)
+	var engaged := state == S.ENGAGE or (sees and awareness >= 1.0)
+	var aim_goal := 1.0 if engaged else (0.0 if state == S.PATROL else 0.4)
+	_aim = lerpf(_aim, aim_goal, 1.0 - exp(-delta * 5.0))
+	var raise := _aim * _aim * (3.0 - 2.0 * _aim)
+	var w := _move
+	var ph := _walk * TAU
+	var fast := clampf(_speed / 3.0, 0.0, 1.0)
+	var kick := _recoil * _recoil
+
+	# Pelvis: bob (low on heel strike), weight shift over the stance foot, roll and yaw.
+	var bob := -(0.5 + 0.5 * cos(2.0 * ph - 0.6)) * (0.02 + 0.012 * _speed) * w
+	var hp := Vector3(-sin(ph) * 0.022 * w, HIP_Y + bob - 0.035 * fast * w - 0.025 * raise, 0)
+	hp.x += sin(_idle * 0.7) * 0.012 * (1.0 - w)
+	hp += _push
+	_hips.position = hp
+	_hips.rotation = Vector3(0.06 * fast * w + _hit.x * 0.3, cos(ph) * 0.1 * w + _hit.y * 0.3, -sin(ph) * 0.05 * w + _hit.z * 0.3)
+	# Spine and chest counter-rotate, lean into speed and turns, and breathe when idle.
+	var breathe := sin(_idle * 1.6) * 0.012
+	_spine.rotation = Vector3(_hit.x * 0.3 + 0.03 * fast * w, -_hips.rotation.y * 0.6 + _hit.y * 0.3, -_hips.rotation.z * 0.6)
+	_chest.rotation = Vector3(breathe + 0.05 * fast * w + _hit.x * 0.5 - kick * 0.05, -_hips.rotation.y * 0.4 + clampf(_turn_rate * 0.05, -0.2, 0.2) + _hit.y * 0.5, -_hips.rotation.z * 0.5 + _hit.z * 0.6)
+
+	# Blaster: slerp between low carry and shouldered aim at the target, plus recoil.
+	var target_w := _aim_point()
+	var lt := _chest.to_local(target_w) - AIM_POS
+	var yaw := clampf(atan2(lt.x, lt.z), -0.7, 0.7)
+	var pitch := clampf(atan2(-lt.y, Vector2(lt.x, lt.z).length()), -0.9, 0.9)
+	_aim_dir = _aim_dir.lerp(Vector2(yaw, pitch), 1.0 - exp(-delta * 9.0))
+	var q_low := Quaternion.from_euler(LOW_ROT + Vector3(sin(ph * 2.0) * 0.04 * w, 0, 0))
+	var q_aim := Quaternion.from_euler(Vector3(_aim_dir.y, _aim_dir.x, 0))
+	var q := q_low.slerp(q_aim, raise) * Quaternion(Vector3.RIGHT, -kick * 0.2)
+	var gp := LOW_POS.lerp(AIM_POS, raise) + q * Vector3(0, 0, -kick * 0.05)
+	gp.y += sin(ph * 2.0) * 0.012 * w * (1.0 - raise)
+	_gun.position = gp
+	_gun.quaternion = q
+	for i in 2:
+		_arm(i, _gun.transform * _grips[i], 0.0)
+
+	# Head tracks the target, or scans while patrolling and searching.
+	var lh := _chest.to_local(target_w) - Vector3(0, 0.48, 0)
+	var head_goal := Vector2(atan2(lh.x, lh.z), atan2(-lh.y, Vector2(lh.x, lh.z).length()))
+	if not engaged:
+		var scan := 0.7 if state in [S.INVESTIGATE, S.SEARCH] else 0.35
+		head_goal.x += sin(_idle * (1.1 if scan > 0.5 else 0.45)) * scan
+		head_goal.y += sin(_idle * 0.37) * 0.08
+	head_goal = Vector2(clampf(head_goal.x, -0.9, 0.9), clampf(head_goal.y, -0.5, 0.55))
+	_look = _look.lerp(head_goal, 1.0 - exp(-delta * 7.0))
+	_neck.rotation = Vector3(_look.y * 0.3, _look.x * 0.35, 0)
+	_head.rotation = Vector3(_look.y * 0.7 + _nod.x, _look.x * 0.65, _nod.y)
+
+	# Legs: feet follow a stance/swing cycle in body space, IK puts the knees where they go.
+	for i in 2:
+		var s: float = SIDE[i]
+		var phase := fmod(_walk + 0.5 * i, 1.0)
+		var z := 0.0
+		var lift := 0.0
+		var tilt := 0.0
+		if phase < 0.5:
+			var t := phase / 0.5
+			z = lerpf(stride * 0.5, -stride * 0.5, t)
+			tilt = -0.22 * (1.0 - smoothstep(0.0, 0.25, t)) + 0.4 * smoothstep(0.7, 1.0, t)
+		else:
+			var t := (phase - 0.5) / 0.5
+			z = lerpf(-stride * 0.5, stride * 0.5, t * t * (3.0 - 2.0 * t))
+			lift = sin(t * PI) * (0.06 + 0.03 * _speed)
+			tilt = lerpf(0.4, -0.22, smoothstep(0.0, 0.8, t))
+		tilt *= w
+		var foot := Vector3(s * 0.135, ANKLE + lift * w, 0.02 + z * w)
+		foot.y += sin(tilt) * 0.18 if tilt > 0.0 else sin(-tilt) * 0.1
+		_leg(i, foot, Basis.from_euler(Vector3(tilt, s * 0.06, 0)))
+
+func _leg(i: int, foot: Vector3, foot_basis: Basis) -> void:
+	var s: float = SIDE[i]
+	var hip := _hips.transform * Vector3(s * HIP_X, -0.03, 0)
+	var pole := _hips.transform.basis * Vector3(s * 0.12, 0, 1)
+	var end := _two_bone(_legs[i], _shins[i], hip, foot, pole, THIGH, SHIN)
+	_feet[i].transform = Transform3D(foot_basis, end)
+
+## Place one arm so its hand sits at `grip` (chest space). With limp > 0 the hand lets go and
+## hangs toward `hang` instead (death).
+func _arm(i: int, grip: Transform3D, limp: float, hang := Vector3.ZERO) -> void:
+	var s: float = SIDE[i]
+	var shoulder := Vector3(s * 0.2, 0.25, -0.01)
+	var wrist := (grip * WRIST).lerp(hang, limp)
+	var end := _two_bone(_upper[i], _fore[i], shoulder, wrist, Vector3(s * 0.6, -1.0, -0.45), UPPER, FORE)
+	if limp <= 0.0:
+		_hands[i].transform = grip
+		return
+	var loose := _fore[i].basis * Basis.from_euler(Vector3(PI * 0.5, 0, 0))
+	var hb := grip.basis.slerp(loose, limp)
+	_hands[i].transform = Transform3D(hb, end - hb * WRIST)
+
+## Analytic two-bone IK. Places bone a at root and bone b at the middle joint so b's end lands
+## on goal (clamped to reach), bending toward pole.
+func _two_bone(a: Node3D, b: Node3D, root: Vector3, goal: Vector3, pole: Vector3, l1: float, l2: float) -> Vector3:
+	var to := goal - root
+	var dist := to.length()
+	var u := to / dist if dist > 0.0001 else Vector3.DOWN
+	var d := clampf(dist, absf(l1 - l2) + 0.002, l1 + l2 - 0.0005)
+	var cos_a := clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
+	var sin_a := sqrt(maxf(0.0, 1.0 - cos_a * cos_a))
+	var v := pole - u * pole.dot(u)
+	if v.length_squared() < 1e-6:
+		v = u.cross(Vector3.RIGHT)
+		if v.length_squared() < 1e-6:
+			v = u.cross(Vector3.FORWARD)
+	v = v.normalized()
+	var h := u.cross(v).normalized()
+	var joint := root + (u * cos_a + v * sin_a) * l1
+	var end := root + u * d
+	a.transform = Transform3D(_bone_basis(joint - root, h), root)
+	b.transform = Transform3D(_bone_basis(end - joint, h), joint)
+	return end
+
+## Bone frame: -Y along the bone, X on the hinge axis, +Z toward the outside of the bend.
+func _bone_basis(dir: Vector3, h: Vector3) -> Basis:
+	var dn := dir.normalized()
+	return Basis(-h, -dn, h.cross(dn).normalized())
+
+## Collapse: the knees give way, the body folds toward the fall direction, tips over,
+## lands with a small bounce and settles. Feet stay planted at first, then slide out.
+func _animate_death(delta: float) -> void:
+	if _settled or _dead < 0.0:
+		return
+	_dead += delta
+	var t := _dead
+	_springs(delta)
+	var give := smoothstep(0.04, 0.5, t)
+	give *= give
+	var tip := clampf((t - 0.3) / 0.55, 0.0, 1.0)
+	tip *= tip
+	var land := 0.0
+	if t > 0.85:
+		land = sin((t - 0.85) * 18.0) * exp(-(t - 0.85) * 7.0)
+		if not _landed:
+			_landed = true
+			Fx.burst(global_position + _body.global_transform.basis * (_fall * 0.5) + Vector3.UP * 0.1, Color(0.42, 0.42, 0.44), 16, 1.6, 0.05, 0.6)
+			Fx.play("thunk", global_position + Vector3.UP * 0.3, -2.0)
+	var axis := Vector3.UP.cross(_fall).normalized()
+	var hp := _death_hips + _fall * (0.06 * give + 0.4 * tip)
+	hp.y = lerpf(lerpf(_death_hips.y, 0.58, give), 0.21, tip) + absf(land) * 0.025
+	_hips.position = hp
+	_hips.basis = Basis(axis, 0.22 * give + 1.15 * tip - land * 0.05) * Basis.from_euler(_hit * 0.3)
+	_spine.basis = Basis(axis, 0.15 * give - 0.05 * tip) * Basis(Vector3.UP, _twist * give)
+	_chest.basis = Basis(axis, 0.32 * give * (1.0 - tip) + 0.1 * tip + land * 0.06) * Basis.from_euler(_hit * 0.5)
+	_neck.rotation = _neck.rotation.lerp(Vector3.ZERO, 1.0 - exp(-delta * 6.0))
+	_head.basis = Basis(axis, 0.45 * give - 0.2 * tip + land * 0.15) * Basis(Vector3.UP, _twist * 1.6 * tip) * Basis.from_euler(Vector3(_nod.x, 0, _nod.y))
+	# Eye sputters out.
+	if t < 0.5:
+		_eye.material_override = Fx.mat(Color(1.0, 0.12, 0.08) if int(t * 24.0) % 3 != 0 else Color(0.05, 0.05, 0.05), 0.3, 0.0, 4.0 if int(t * 24.0) % 3 != 0 else 0.0)
+	else:
+		_eye.material_override = Fx.mat(Color(0.05, 0.05, 0.05))
+	for i in 2:
+		var s: float = SIDE[i]
+		var hip := _hips.transform * Vector3(s * HIP_X, -0.03, 0)
+		var out := Vector3(hip.x, ANKLE * 0.8, hip.z) - _fall * 0.8
+		var planted: Vector3 = _death_feet[i] - _fall * 0.12 * give + Vector3(s * 0.05 * give, 0, 0)
+		_leg(i, planted.lerp(out, tip), Basis(axis, 0.5 * tip))
+	var limp := smoothstep(0.0, 0.3, t)
+	for i in 2:
+		var s: float = SIDE[i]
+		var sw := _chest.to_global(Vector3(s * 0.2, 0.25, -0.01))
+		var hang := sw + Vector3.DOWN * 0.5 + _body.global_transform.basis * Vector3(s * 0.15, 0, 0.05)
+		hang.y = maxf(hang.y, global_position.y + 0.05)
+		_arm(i, _death_hands[i], limp, _chest.to_local(hang))
+	if t > 2.2:
+		_settled = true
