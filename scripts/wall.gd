@@ -137,14 +137,86 @@ func rebuild() -> void:
 			_shapes.append(shape)
 			any = true
 	_mesh.mesh = st.commit() if any else null
+	if any and (surface == "stone" or surface == "wood"):
+		var faces := SurfaceTool.new()
+		faces.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_add_faces(faces)
+		faces.commit(_mesh.mesh)
 	if surface == "stone":
-		_mesh.material_override = Fx.pbr("block", Color(0.5, 0.53, 0.55), 0.42, 0.55)
+		var m: StandardMaterial3D = (Fx.pbr("rock", Color(0.78, 0.8, 0.82), 0.55, 0.6) as StandardMaterial3D).duplicate()
+		m.vertex_color_use_as_albedo = true
+		_mesh.material_override = m
 	elif surface == "wood":
-		_mesh.material_override = Fx.pbr("wood", Color(0.55, 0.42, 0.32), 0.6, 0.7)
+		var m: StandardMaterial3D = (Fx.pbr("wood", Color(0.62, 0.48, 0.36), 0.6, 0.7) as StandardMaterial3D).duplicate()
+		m.vertex_color_use_as_albedo = true
+		_mesh.material_override = m
 	else:
 		_mesh.material_override = Style.wall(surface, global_transform.basis.z.normalized() if is_inside_tree() else transform.basis.z.normalized())
 	_update_frames()
 	changed.emit(self)
+
+## Dressed faces on both sides: each stone (3 x 2 cells, running bond) or plank (1 x 5 cells)
+## stands a little proud of the core, so the joints read as real recesses. Stones that have
+## lost cells fall back to one face per remaining cell, so breaches show broken blocks.
+func _add_faces(st: SurfaceTool) -> void:
+	var sw := 3 if surface == "stone" else 1
+	var sh := 2 if surface == "stone" else 5
+	var joint := 0.014 if surface == "stone" else 0.006
+	var half := cols * CELL * 0.5
+	var seen := {}
+	for r in rows:
+		for c in cols:
+			if cells[r * cols + c] == 0:
+				continue
+			var band := r / sh
+			var shift := (band % 2) * 2 if sw > 1 else 0
+			var sc := (c + shift) / sw
+			var key := Vector2i(sc, band)
+			var h := absi(hash(key + Vector2i(int(a.x * 10), int(a.y * 10)))) % 1000 / 1000.0
+			var proud := 0.008 + h * 0.022
+			var col := Color(0.8, 0.8, 0.8).lerp(Color(1.06, 1.04, 1.0), h) * (0.85 if (sc + band) % 3 == 0 else 1.0)
+			# Range of this stone in cells.
+			var c0 := maxi(0, sc * sw - shift)
+			var c1 := mini(cols, sc * sw - shift + sw)
+			var r0 := band * sh
+			var r1 := mini(rows, r0 + sh)
+			var whole := true
+			for rr in range(r0, r1):
+				for cc in range(c0, c1):
+					if cells[rr * cols + cc] == 0:
+						whole = false
+			if whole:
+				if seen.has(key):
+					continue
+				seen[key] = true
+				_slab(st, c0 * CELL - half + joint, c1 * CELL - half - joint, r0 * CELL + joint, r1 * CELL - joint, proud, col)
+			else:
+				var x0 := c * CELL - half + (joint if c == c0 else 0.0)
+				var x1 := (c + 1) * CELL - half - (joint if c == c1 - 1 else 0.0)
+				var y0 := r * CELL + (joint if r == r0 else 0.0)
+				var y1 := (r + 1) * CELL - (joint if r == r1 - 1 else 0.0)
+				_slab(st, x0, x1, y0, y1, proud * 0.6, col.darkened(0.12))
+
+func _slab(st: SurfaceTool, x0: float, x1: float, y0: float, y1: float, proud: float, col: Color) -> void:
+	var z0 := thickness * 0.5 - 0.004
+	var z1 := thickness * 0.5 + proud
+	var box := BoxMesh.new()
+	box.size = Vector3(x1 - x0, y1 - y0, z1 - z0)
+	for side in [1.0, -1.0]:
+		var arrays := box.get_mesh_arrays()
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		# Mirroring flips the winding, so walk the triangles backwards on the far side.
+		for t in range(0, idx.size(), 3):
+			var order := [0, 1, 2] if side > 0 else [0, 2, 1]
+			for k in order:
+				var i := idx[t + k]
+				var v := verts[i]
+				v.z *= side
+				st.set_color(col)
+				st.set_normal(Vector3(norms[i].x, norms[i].y, norms[i].z * side))
+				st.add_vertex(Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, side * (z0 + z1) * 0.5) + v)
 
 ## Trim around a door or window. It drops off when the wall beside it is blown away.
 func add_frame(from_u: float, to_u: float, from_y: float, to_y: float, trim: Material) -> void:

@@ -459,74 +459,85 @@ func _courtyard() -> void:
 		_scan("Barrel_01", p, 0.0, 1.3)
 		_collide(Vector3(0.75, 1.15, 0.75), p + Vector3(0, 0.57, 0))
 
-## Leaves built one by one and drawn in a single batch.
-func _leaves(centres: Array) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for p in [Vector3(-0.5, 0, 0), Vector3(0, 0, -0.22), Vector3(0.5, 0, 0), Vector3(-0.5, 0, 0), Vector3(0.5, 0, 0), Vector3(0, 0, 0.22)]:
-		st.set_normal(Vector3.UP)
-		st.add_vertex(p)
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = st.commit()
-	mm.instance_count = centres.size()
-	for i in centres.size():
-		var b := Basis.from_euler(Vector3(rng.randf_range(-1.2, 1.2), rng.randf() * TAU, rng.randf_range(-1.2, 1.2))).scaled(Vector3.ONE * rng.randf_range(0.24, 0.46))
-		mm.set_instance_transform(i, Transform3D(b, centres[i]))
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = MOSS
-	m.roughness = 0.45
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mmi.material_override = m
-	add_child(mmi)
+## Modelled plants scattered in batches: one MultiMesh per plant kind and material.
+func _plants(file_node: String, xforms: Array, tint := Color.WHITE, shadows := false) -> void:
+	for node in [file_node, file_node.replace("leaf_", "bark_")]:
+		if not stonework.meshes("plants").has(node):
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = stonework.meshes("plants")[node]
+		mm.instance_count = xforms.size()
+		for i in xforms.size():
+			mm.set_instance_transform(i, xforms[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = stonework.material(node, tint)
+		if not shadows:
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
 
-## A curtain of vines hanging from a point.
-func _vines(at: Vector3, along: Vector3, out: Array, strands: int) -> void:
-	for s in strands:
-		var top := at + along * rng.randf_range(-1.0, 1.0)
-		var length := rng.randf_range(0.8, 2.8)
-		var y := 0.0
-		while y < length:
-			out.append(top + Vector3(rng.randf_range(-0.12, 0.12), -y, rng.randf_range(-0.12, 0.12)))
-			y += 0.07
+func _xf(pos: Vector3, yaw: float, s: float) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * s), pos)
 
 func _greenery() -> void:
-	var leaves: Array = []
+	# Ivy curtains: over the court walls, from the temple's ledges and the chamber roofs.
+	var ivy_a: Array = []
+	var ivy_b: Array = []
 	for i in 10:
 		var z := 2.0 + i * 3.1
-		_vines(Vector3(0.65, rng.randf_range(4.0, 7.2), z), Vector3(0, 0, 1.3), leaves, 9)
-		_vines(Vector3(31.35, rng.randf_range(4.0, 7.2), z), Vector3(0, 0, 1.3), leaves, 9)
-	for p in [Vector3(7.5, 5.4, 4.0), Vector3(11.5, 9.3, 2.6), Vector3(20.5, 9.3, 2.6), Vector3(26.0, 5.4, 4.0), Vector3(14.0, 12.8, 1.7), Vector3(18.5, 12.8, 1.7), Vector3(13.0, 5.9, 4.3)]:
-		_vines(p, Vector3(1.4, 0, 0), leaves, 14)
+		ivy_a.append(_xf(Vector3(0.7, rng.randf_range(5.6, 6.3), z), PI * 0.5, rng.randf_range(0.8, 1.2)))
+		ivy_a.append(_xf(Vector3(31.3, rng.randf_range(5.6, 6.3), z + 1.2), -PI * 0.5, rng.randf_range(0.8, 1.2)))
+	for p in [Vector3(7.5, 5.7, 3.95), Vector3(26.0, 5.7, 3.95), Vector3(13.0, 6.5, 4.5), Vector3(11.0, 9.6, 2.65), Vector3(21.0, 9.6, 2.65), Vector3(14.0, 13.0, 1.65), Vector3(18.5, 13.0, 1.65)]:
+		ivy_b.append(_xf(p, 0.0, rng.randf_range(0.9, 1.3)))
 	for x in [5.0, 27.0]:
-		_vines(Vector3(x, 3.4, 20.5), Vector3(2.8, 0, 0), leaves, 16)
-		_vines(Vector3(x, 3.4, 9.5), Vector3(2.8, 0, 0), leaves, 10)
-	for i in 46:
-		var side := i % 2
-		var clump := Vector3(0.9 if side == 0 else 31.1, rng.randf_range(6.3, 8.6), rng.randf_range(1.0, 31.0))
-		for j in 110:
-			leaves.append(clump + Vector3(rng.randf_range(-0.9, 0.9), rng.randf_range(-0.6, 0.8), rng.randf_range(-1.2, 1.2)))
-	for x in [3.0, 6.0, 26.0, 29.0]:
-		for j in 220:
-			leaves.append(Vector3(x, 8.8, 0.9) + Vector3(rng.randf_range(-1.6, 1.6), rng.randf_range(-0.7, 0.9), rng.randf_range(-0.5, 0.8)))
-	for i in 900:
-		var at := Vector3(rng.randf_range(1.0, 31.0), 0.0, rng.randf_range(4.0, 31.0))
-		var edge := rng.randi() % 3
-		if edge == 0:
-			at.x = rng.randf_range(0.5, 1.5)
-		elif edge == 1:
-			at.x = rng.randf_range(30.5, 31.5)
-		else:
-			at.z = rng.randf_range(30.6, 31.5)
-		at.y = rng.randf_range(0.03, 0.35)
-		leaves.append(at)
-	_leaves(leaves)
-	for p in [Vector3(1.6, 0, 5.0), Vector3(30.3, 0, 4.6), Vector3(1.5, 0, 29.0), Vector3(30.4, 0, 30.0), Vector3(8.8, 0, 5.4), Vector3(23.0, 0, 30.6), Vector3(9.3, 0, 27.6), Vector3(1.4, 0, 9.0)]:
+		ivy_a.append(_xf(Vector3(x, 3.45, 20.45), 0.0, 1.0))
+		ivy_b.append(_xf(Vector3(x - 1.5, 3.45, 9.55), PI, 1.0))
+	for i in 8:
+		ivy_b.append(_xf(Vector3(rng.randf_range(2.0, 30.0), 7.6, 0.75), 0.0, rng.randf_range(1.0, 1.5)))
+		ivy_b.append(_xf(Vector3(rng.randf_range(2.0, 30.0), 6.0, 31.3), PI, rng.randf_range(0.9, 1.3)))
+	_plants("leaf_ivy_a", ivy_a, Color(1, 1, 1), true)
+	_plants("leaf_ivy_b", ivy_b, Color(1, 1, 1), true)
+	# Moss cushions along wall feet, ledges and wall tops; grass in the joints near the edges.
+	var moss: Array = []
+	for i in 90:
+		var at := Vector3(rng.randf_range(1.0, 31.0), 0.03, rng.randf_range(4.0, 31.0))
+		match i % 4:
+			0: at.x = rng.randf_range(0.6, 1.4)
+			1: at.x = rng.randf_range(30.6, 31.4)
+			2: at.z = rng.randf_range(30.6, 31.4)
+			_:
+				# Ledges: the first tier's roof behind the cornice.
+				at = Vector3(rng.randf_range(4.5, 27.5), 6.0, rng.randf_range(2.6, 3.6))
+		moss.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(0.8, 1.6), 1.0, rng.randf_range(0.8, 1.6))), at))
+	_plants("leaf_moss", moss)
+	var tufts: Array = []
+	for i in 160:
+		var at := Vector3(rng.randf_range(1.0, 31.0), 0.02, rng.randf_range(4.5, 31.0))
+		if i % 2 == 0:
+			at.x = rng.randf_range(0.8, 2.2) if i % 4 == 0 else rng.randf_range(29.8, 31.2)
+		elif absf(at.x - 16.0) < 7.5 and at.z < 26.0:
+			at.x = rng.randf_range(7.0, 8.4) if i % 3 else rng.randf_range(23.6, 25.0)
+		tufts.append(_xf(at, rng.randf() * TAU, rng.randf_range(0.6, 1.3)))
+	_plants("leaf_grass", tufts)
+	var ferns: Array = []
+	for p in [Vector3(1.6, 0, 5.0), Vector3(30.3, 0, 4.6), Vector3(1.5, 0, 29.0), Vector3(30.4, 0, 30.0), Vector3(3.4, 0, 5.4), Vector3(23.0, 0, 30.6), Vector3(9.3, 0, 28.2), Vector3(1.4, 0, 9.0),
+			Vector3(1.2, 0, 21.5), Vector3(30.8, 0, 21.0), Vector3(30.9, 0, 26.0), Vector3(4.2, 0, 4.6), Vector3(27.8, 0, 4.6), Vector3(12.6, 0, 4.9), Vector3(19.4, 0, 5.0)]:
+		ferns.append(_xf(p, rng.randf() * TAU, rng.randf_range(0.9, 1.4)))
+	_plants("leaf_fern_a", ferns, Color.WHITE, true)
+	var small: Array = []
+	for i in 30:
+		small.append(_xf(Vector3(rng.randf_range(0.8, 31.2), 0.0, rng.randf_range(4.5, 31.2)) * Vector3(1, 0, 1) + Vector3(0, 0.02, 0), rng.randf() * TAU, rng.randf_range(0.7, 1.2)))
+		var s: Transform3D = small[small.size() - 1]
+		if absf(s.origin.x - 16.0) < 8.0 and s.origin.z < 27.0:
+			s.origin.x = 1.2 if i % 2 else 30.8
+			small[small.size() - 1] = s
+	_plants("leaf_fern_b", small)
+	_plants("leaf_bush", [_xf(Vector3(2.2, 0, 3.2), 0.3, 1.2), _xf(Vector3(29.8, 0, 3.0), 2.0, 1.1), _xf(Vector3(2.0, 0, 31.0), 1.0, 1.0), _xf(Vector3(30.0, 0, 31.0), 4.0, 1.2)], Color.WHITE, true)
+	for p in [Vector3(4.6, 0, 30.6), Vector3(27.0, 0, 31.0)]:
 		_scan("fern_02", p, rng.randf() * 360.0, 0.9)
 	# Fallen stone and mossy rock, so no edge is a clean line.
-	for i in 70:
+	for i in 40:
 		var at := Vector3(rng.randf_range(0.8, 31.2), 0.0, rng.randf_range(5.0, 31.2))
 		if i % 3 == 0:
 			at.x = rng.randf_range(0.7, 1.8)
@@ -534,7 +545,10 @@ func _greenery() -> void:
 			at.x = rng.randf_range(30.2, 31.3)
 		elif absf(at.x - 16.0) < 7.0:
 			at.x = 9.0 if i % 2 else 23.0
-		_scan("namaqualand_boulder_02", at, rng.randf() * 360.0, rng.randf_range(0.12, 0.38), _rock_mat(Color(0.45, 0.50, 0.50), 0.45))
+		if true:
+			var name := "stone_block_%d_%d" % [rng.randi() % 8, rng.randi() % 2]
+			var b := Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, rng.randf_range(-0.4, 0.4))).scaled(Vector3.ONE * rng.randf_range(0.35, 0.8))
+			stonework.put(self, "blocks", name, Transform3D(b, at + Vector3(0, 0.08, 0)), Color(0.7, 0.74, 0.76))
 	for p in [Vector3(2.0, 0, 3.0), Vector3(29.5, 0, 3.5), Vector3(8.0, 0, 30.8), Vector3(19.0, 0, 30.8)]:
 		_scan("rock_moss_set_02", p, rng.randf() * 360.0, 0.7)
 	_scan("root_cluster_01", Vector3(2.0, 0, 30.0), 40.0, 0.8)
