@@ -52,7 +52,7 @@ func _draw() -> void:
 			"Q / E lean    Right click aim    Left click fire    R reload",
 			"1 carbine    2 heavy rifle    3 sniper    4 sidearm", "G grenade    F stick breach charge, F again blows it", "",
 			"Shoot thin walls to make peek holes, or to make noise somewhere you are not.", "Explosions cover your footsteps for a couple of seconds.", "",
-			"Click to start.    H shows this again.    Esc frees the mouse."]
+			"Click to start.    H help    Esc frees the mouse    V lighter graphics if it stutters"]
 		draw_rect(Rect2(c - Vector2(430, 225), Vector2(860, 460)), Color(0.02, 0.03, 0.05, 0.88))
 		for i in lines.size():
 			_text(lines[i], Vector2(c.x, c.y - 165 + i * 34), 28 if i == 0 else 20, Color.WHITE, true)

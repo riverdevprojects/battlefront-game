@@ -19,6 +19,7 @@ This is the first playable slice: one level, "Night Shift", a ramen bar held by 
 | 1 2 3 4 (or Tab) | carbine, heavy rifle, sniper, sidearm |
 | G | grenade |
 | F, F again | stick a breach charge on a wall, blow it |
+| V | lighter graphics if it stutters |
 | H, Esc, Enter | help, pause, restart after a round |
 
 ## In this slice

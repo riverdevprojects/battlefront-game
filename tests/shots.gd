@@ -7,10 +7,17 @@ func frames(n: int) -> void:
 	for i in n:
 		await process_frame
 
+## Optional second argument: comma-separated shot numbers. 3D is only drawn for the frames that get saved.
 func snap(name: String) -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() > 1 and not name.split("_")[0] in args[1].split(","):
+		return
+	root.disable_3d = false
 	await frames(3)
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("%s/%s.png" % [out, name])
+	root.disable_3d = true
+	print("saved ", name, " ", Time.get_ticks_msec())
 
 func _init() -> void:
 	_run()
@@ -22,10 +29,15 @@ func _run() -> void:
 	await process_frame
 	var game: Node = load("res://main.tscn").instantiate()
 	root.add_child(game)
+	root.disable_3d = true
 	await frames(10)
 	await snap("0_briefing")
 	game.show_help = false
+	if OS.has_environment("SHOTS_LIGHT"):
+		game.set_low_graphics(true)
+		root.scaling_3d_scale = 1.0
 	var p = game.player
+	print("t ready ", Time.get_ticks_msec())
 	p.position = Vector3(8.2, 0.05, 17.4)
 	p.rotation.y = 0.15
 	await frames(4)
@@ -61,4 +73,15 @@ func _run() -> void:
 	p.switch_to(3)
 	await frames(8)
 	await snap("6_office")
+	p.switch_to(0)
+	p.position = Vector3(8.4, 0.05, 6.8)
+	p.rotation.y = 0.85
+	p.pitch = -0.12
+	await frames(8)
+	await snap("7_kitchen")
+	p.position = Vector3(20.0, 0.05, 17.2)
+	p.rotation.y = 1.25
+	p.pitch = 0.0
+	await frames(8)
+	await snap("8_car")
 	quit()

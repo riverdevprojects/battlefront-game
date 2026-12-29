@@ -14,11 +14,13 @@ var cols := 0
 var rows := 0
 var cells := PackedByteArray()
 var color := Color.WHITE
+var surface := "plaster"
 var _mesh: MeshInstance3D
 var _shapes: Array[CollisionShape3D] = []
 var _dirty := false
 
-func setup(p_a: Vector2, p_b: Vector2, p_kind: String, p_color: Color) -> void:
+func setup(p_a: Vector2, p_b: Vector2, p_kind: String, p_color: Color, p_surface := "plaster") -> void:
+	surface = p_surface
 	a = p_a
 	b = p_b
 	kind = p_kind
@@ -132,5 +134,5 @@ func rebuild() -> void:
 			_shapes.append(shape)
 			any = true
 	_mesh.mesh = st.commit() if any else null
-	_mesh.material_override = Fx.mat(color, 0.92, 0.0, 0.0, 0.22 if kind == "drywall" else 0.45)
+	_mesh.material_override = Fx.pbr(surface, color, 0.55 if surface == "brick" else 0.45)
 	changed.emit(self)

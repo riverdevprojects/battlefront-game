@@ -165,7 +165,7 @@ func _run() -> void:
 	player.alive = true
 	player.health = 100.0
 	player.view.visible = true
-	player.position = Vector3(12.0, 0.05, 17.3)
+	player.position = Vector3(17.5, 0.05, 15.0)
 	player.rotation.y = PI / 2
 	Input.action_press("forward")
 	Input.action_press("sprint")
@@ -175,7 +175,7 @@ func _run() -> void:
 	check(player.slide > 0.0, "crouch while sprinting slides")
 	await frames(60)
 	Input.action_release("crouch")
-	player.position = Vector3(16.0, 0.05, 17.3)
+	player.position = Vector3(17.5, 0.05, 15.0)
 	await frames(30)
 	Input.action_press("jump")
 	await frames(3)

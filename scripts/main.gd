@@ -17,6 +17,19 @@ var result := ""
 var elapsed := 0.0
 var show_help := true
 var _nav_dirty := false
+var low_graphics := false
+
+## V swaps to a lighter picture for slower computers.
+func set_low_graphics(low: bool) -> void:
+	low_graphics = low
+	var e: Environment = level.environment
+	e.ssao_enabled = not low
+	e.ssil_enabled = not low
+	e.ssr_enabled = not low
+	e.volumetric_fog_enabled = not low
+	get_viewport().scaling_3d_scale = 0.7 if low else 1.0
+	for l in get_tree().get_nodes_in_group("shadow_lamps"):
+		l.shadow_enabled = not low
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -110,6 +123,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		show_help = true
+	if event.is_action_pressed("graphics"):
+		set_low_graphics(not low_graphics)
 	if event.is_action_pressed("help"):
 		show_help = not show_help
 	if event.is_action_pressed("restart") and result != "":
@@ -119,7 +134,7 @@ func _inputs() -> void:
 	var keys := {"forward": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D], "jump": [KEY_SPACE], "sprint": [KEY_SHIFT], "crouch": [KEY_CTRL, KEY_C],
 		"lean_left": [KEY_Q], "lean_right": [KEY_E], "reload": [KEY_R], "grenade": [KEY_G], "charge": [KEY_F],
 		"weapon1": [KEY_1], "weapon2": [KEY_2], "weapon3": [KEY_3], "weapon4": [KEY_4], "next_weapon": [KEY_TAB],
-		"pause": [KEY_ESCAPE], "help": [KEY_H], "restart": [KEY_ENTER], "fire": [], "aim": []}
+		"pause": [KEY_ESCAPE], "help": [KEY_H], "restart": [KEY_ENTER], "graphics": [KEY_V], "fire": [], "aim": []}
 	for action in keys:
 		if InputMap.has_action(action):
 			continue
