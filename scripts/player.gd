@@ -1,0 +1,294 @@
+extends CharacterBody3D
+## First-person soldier: movement, lean, weapons, grenades, breach charges.
+
+signal died
+
+const ViewModel := preload("res://scripts/viewmodel.gd")
+
+const WEAPONS := [
+	{"name": "VK-4 Carbine", "sound": "rifle", "dmg": 24.0, "rate": 0.08, "mag": 30, "reserve": 150, "auto": true, "spread": 0.012, "recoil": 0.011, "reload": 1.9, "long": true, "zoom": 52.0, "pierce": 1},
+	{"name": "M9 Hammer", "sound": "heavy", "dmg": 40.0, "rate": 0.14, "mag": 24, "reserve": 96, "auto": true, "spread": 0.01, "recoil": 0.024, "reload": 2.4, "long": true, "zoom": 48.0, "pierce": 2},
+	{"name": "Longshot Sniper", "sound": "sniper", "dmg": 150.0, "rate": 1.15, "mag": 5, "reserve": 25, "auto": false, "spread": 0.03, "recoil": 0.07, "reload": 2.8, "long": true, "zoom": 18.0, "pierce": 3},
+	{"name": "Sidearm", "sound": "pistol", "dmg": 34.0, "rate": 0.17, "mag": 15, "reserve": 75, "auto": false, "spread": 0.014, "recoil": 0.018, "reload": 1.2, "long": false, "zoom": 60.0, "pierce": 1},
+]
+
+var camera: Camera3D
+var view: Node3D
+var health := 100.0
+var armor := 0.0
+var weapon := 0
+var ammo: Array[int] = []
+var reserve: Array[int] = []
+var grenades := 3
+var charges := 3
+var planted: Array = []
+var cooldown := 0.0
+var reloading := 0.0
+var lean := 0.0
+var ads := 0.0
+var crouch := 0.0
+var blocked := false
+var alive := true
+var hurt := 0.0
+var hit_marker := 0.0
+var pitch := 0.0
+var _step := 0.0
+var _collider: CollisionShape3D
+var _capsule: CapsuleShape3D
+
+func _ready() -> void:
+	add_to_group("player")
+	collision_layer = 2
+	collision_mask = 1 | 4
+	_capsule = CapsuleShape3D.new()
+	_capsule.radius = 0.3
+	_capsule.height = 1.75
+	_collider = CollisionShape3D.new()
+	_collider.shape = _capsule
+	_collider.position.y = 0.875
+	add_child(_collider)
+	camera = Camera3D.new()
+	camera.position.y = 1.6
+	camera.fov = 75.0
+	camera.near = 0.03
+	add_child(camera)
+	camera.make_current()
+	view = ViewModel.new()
+	camera.add_child(view)
+	for w in WEAPONS:
+		ammo.append(w.mag)
+		reserve.append(w.reserve)
+	view.show_weapon(weapon)
+
+func eye() -> Vector3:
+	return camera.global_position
+
+func look(relative: Vector2) -> void:
+	var s: float = 0.0022 * (1.0 - ads * (1.0 - WEAPONS[weapon].zoom / 75.0))
+	rotation.y -= relative.x * s
+	pitch = clampf(pitch - relative.y * s, -1.5, 1.5)
+	view.sway += relative
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not alive:
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		look(event.relative)
+	for i in 4:
+		if event.is_action_pressed("weapon%d" % (i + 1)):
+			switch_to(i)
+	if event.is_action_pressed("next_weapon"):
+		switch_to((weapon + 1) % WEAPONS.size())
+	if event.is_action_pressed("reload"):
+		start_reload()
+	if event.is_action_pressed("grenade"):
+		throw_grenade()
+	if event.is_action_pressed("charge"):
+		plant_charge()
+	if event.is_action_pressed("detonate"):
+		detonate()
+
+func switch_to(i: int) -> void:
+	if i == weapon:
+		return
+	weapon = i
+	reloading = 0.0
+	cooldown = 0.35
+	view.show_weapon(i)
+
+func start_reload() -> void:
+	var w: Dictionary = WEAPONS[weapon]
+	if reloading > 0.0 or ammo[weapon] >= w.mag or reserve[weapon] <= 0:
+		return
+	reloading = w.reload
+	view.reload(w.reload)
+	Fx.play("click")
+
+func _physics_process(delta: float) -> void:
+	hurt = maxf(0.0, hurt - delta)
+	hit_marker = maxf(0.0, hit_marker - delta)
+	cooldown = maxf(0.0, cooldown - delta)
+	if not alive:
+		camera.position.y = move_toward(camera.position.y, 0.35, delta * 2.0)
+		camera.rotation.z = move_toward(camera.rotation.z, 0.7, delta * 1.5)
+		return
+	var w: Dictionary = WEAPONS[weapon]
+	if reloading > 0.0:
+		reloading -= delta
+		if reloading <= 0.0:
+			var take := mini(w.mag - ammo[weapon], reserve[weapon])
+			ammo[weapon] += take
+			reserve[weapon] -= take
+			Fx.play("click")
+	var input := Input.get_vector("left", "right", "forward", "back")
+	var crouching := Input.is_action_pressed("crouch")
+	crouch = move_toward(crouch, 1.0 if crouching else 0.0, delta * 5.0)
+	_capsule.height = lerpf(1.75, 1.15, crouch)
+	_collider.position.y = _capsule.height * 0.5
+	var aiming := Input.is_action_pressed("aim") and reloading <= 0.0 and not blocked
+	ads = move_toward(ads, 1.0 if aiming else 0.0, delta * 6.0)
+	var sprinting := Input.is_action_pressed("sprint") and input.y < 0 and not crouching and not aiming
+	var speed := 5.6 if sprinting else 3.6
+	if crouching:
+		speed = 1.8
+	if aiming:
+		speed *= 0.6
+	var wish := (global_transform.basis * Vector3(input.x, 0, input.y)).normalized() * speed
+	velocity.x = move_toward(velocity.x, wish.x, delta * 30.0)
+	velocity.z = move_toward(velocity.z, wish.z, delta * 30.0)
+	velocity.y = velocity.y - 14.0 * delta if not is_on_floor() else 0.0
+	if Input.is_action_just_pressed("jump") and is_on_floor() and not crouching:
+		velocity.y = 4.6
+	move_and_slide()
+	var flat := Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and flat > 0.5:
+		_step += flat * delta
+		if _step > 1.5:
+			_step = 0.0
+			# Crouch-walking is nearly silent, sprinting carries.
+			var loud := 2.5 if crouching else (16.0 if sprinting else 8.0)
+			Fx.play("step", global_position, -18.0 if crouching else (-2.0 if sprinting else -9.0))
+			Fx.make_noise(global_position, loud, "step")
+	# Lean, stopped short of walls.
+	var want := Input.get_axis("lean_left", "lean_right")
+	if want != 0.0:
+		var from := global_position + Vector3.UP * lerpf(1.6, 1.05, crouch)
+		var q := PhysicsRayQueryParameters3D.create(from, from + global_transform.basis.x * signf(want) * 0.75, 1)
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if hit:
+			want *= clampf((from.distance_to(hit.position) - 0.2) / 0.55, 0.0, 1.0)
+	lean = move_toward(lean, want, delta * 5.0)
+	camera.position = Vector3(lean * 0.55, lerpf(1.6, 1.05, crouch), 0)
+	camera.rotation = Vector3(pitch, 0, -lean * 0.2)
+	camera.fov = lerpf(82.0 if sprinting else 75.0, w.zoom, ads)
+	# Long guns cannot be raised against a wall. The sidearm can, which is what it is for.
+	var reach := 0.85 if w.long else 0.3
+	var mq := PhysicsRayQueryParameters3D.create(eye(), eye() - camera.global_transform.basis.z * reach, 1)
+	blocked = not get_world_3d().direct_space_state.intersect_ray(mq).is_empty()
+	view.ads = ads
+	view.blocked = blocked
+	view.speed = flat
+	view.sprinting = sprinting
+	view.scoped = weapon == 2 and ads > 0.85
+	var trigger := Input.is_action_pressed("fire") if w.auto else Input.is_action_just_pressed("fire")
+	if trigger and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		fire()
+
+func fire() -> bool:
+	var w: Dictionary = WEAPONS[weapon]
+	if not alive or cooldown > 0.0 or reloading > 0.0 or blocked:
+		return false
+	if ammo[weapon] <= 0:
+		start_reload()
+		return false
+	ammo[weapon] -= 1
+	cooldown = w.rate
+	var spread: float = w.spread * lerpf(1.0, 0.08, ads) * (1.0 + Vector2(velocity.x, velocity.z).length() * 0.25)
+	var basis := camera.global_transform.basis
+	var dir := (-basis.z + basis.x * randf_range(-spread, spread) + basis.y * randf_range(-spread, spread)).normalized()
+	_trace(eye(), dir, w.dmg, w.pierce)
+	Fx.play(w.sound, null, -6.0)
+	Fx.make_noise(global_position, 34.0, "shot")
+	view.kick(w.recoil)
+	Fx.flash(view.muzzle(), Color(1.0, 0.7, 0.35), 2.5, 5.0, 0.07)
+	pitch = clampf(pitch + w.recoil * (1.0 - ads * 0.35), -1.5, 1.5)
+	rotation.y += randf_range(-w.recoil, w.recoil) * 0.35
+	return true
+
+func _trace(from: Vector3, dir: Vector3, damage: float, pierce: int) -> void:
+	var space := get_world_3d().direct_space_state
+	var start := from
+	var exclude: Array[RID] = [get_rid()]
+	var end := from + dir * 60.0
+	for n in pierce + 1:
+		var q := PhysicsRayQueryParameters3D.create(start, from + dir * 60.0, 1 | 4, exclude)
+		var hit := space.intersect_ray(q)
+		if not hit:
+			break
+		end = hit.position
+		var c: Object = hit.collider
+		if c.is_in_group("droids"):
+			c.take_hit(damage, hit.position, dir)
+			hit_marker = 0.15
+			break
+		if c.is_in_group("walls") and c.kind == "drywall":
+			c.damage(hit.position + dir * 0.08, 0.13)
+			Fx.burst(hit.position, Color(0.8, 0.76, 0.68), 10, 2.2, 0.035)
+			Fx.play("thunk", hit.position, -4.0)
+			# The impact makes its own noise, so shooting a far wall can pull droids away.
+			Fx.make_noise(hit.position, 14.0, "impact")
+			damage *= 0.7
+			start = hit.position + dir * 0.25
+			continue
+		Fx.burst(hit.position, Color(1.0, 0.75, 0.3), 6, 3.0, 0.02, 0.25)
+		Fx.make_noise(hit.position, 14.0, "impact")
+		break
+	Fx.tracer(view.muzzle(), end, Color(1.0, 0.85, 0.5))
+
+func throw_grenade() -> void:
+	if grenades <= 0 or not alive:
+		return
+	grenades -= 1
+	var g := preload("res://scripts/grenade.gd").new()
+	get_parent().add_child(g)
+	g.global_position = eye() - camera.global_transform.basis.z * 0.35
+	g.linear_velocity = -camera.global_transform.basis.z * 11.0 + Vector3.UP * 2.0
+	view.throw()
+
+func plant_charge() -> bool:
+	if charges <= 0 or not alive:
+		return false
+	var q := PhysicsRayQueryParameters3D.create(eye(), eye() - camera.global_transform.basis.z * 2.2, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit or not hit.collider.is_in_group("walls"):
+		return false
+	charges -= 1
+	var node := Node3D.new()
+	get_parent().add_child(node)
+	node.global_position = hit.position + hit.normal * 0.03
+	node.look_at(node.global_position + hit.normal, Vector3.UP)
+	Fx.box(node, Vector3(0.34, 0.46, 0.06), Vector3.ZERO, Fx.mat(Color(0.18, 0.2, 0.16), 0.5, 0.4))
+	Fx.box(node, Vector3(0.06, 0.06, 0.03), Vector3(0, 0.15, -0.04), Fx.mat(Color(1, 0.1, 0.05), 0.4, 0.0, 4.0))
+	planted.append({"node": node, "wall": hit.collider, "pos": hit.position})
+	Fx.play("click")
+	Fx.make_noise(hit.position, 5.0, "plant")
+	view.throw()
+	return true
+
+func detonate() -> void:
+	for c in planted:
+		c.wall.breach(c.pos)
+		preload("res://scripts/grenade.gd").explode(get_parent(), c.node.global_position, 2.4, 90.0, false)
+		c.node.queue_free()
+	planted.clear()
+
+func take_damage(amount: float) -> void:
+	if not alive:
+		return
+	var soaked := minf(armor, amount * 0.6)
+	armor -= soaked
+	health -= amount - soaked
+	hurt = 0.4
+	if health <= 0.0:
+		health = 0.0
+		alive = false
+		view.visible = false
+		died.emit()
+
+func collect(kind: String) -> bool:
+	match kind:
+		"stim":
+			if health >= 100.0:
+				return false
+			health = minf(100.0, health + 45.0)
+		"armor":
+			if armor >= 75.0:
+				return false
+			armor = 75.0
+		"ammo":
+			for i in WEAPONS.size():
+				reserve[i] = WEAPONS[i].reserve
+			grenades = 3
+			charges = 3
+	Fx.play("pickup")
+	return true

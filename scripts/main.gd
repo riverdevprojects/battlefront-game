@@ -1,0 +1,132 @@
+extends Node3D
+
+const Level := preload("res://scripts/level.gd")
+const Nav := preload("res://scripts/nav.gd")
+const Squad := preload("res://scripts/squad.gd")
+const Droid := preload("res://scripts/droid.gd")
+const Player := preload("res://scripts/player.gd")
+const Hud := preload("res://scripts/hud.gd")
+
+var level
+var nav
+var squad
+var player
+var droids: Array = []
+var pickups: Array = []
+var result := ""
+var elapsed := 0.0
+var show_help := true
+var _nav_dirty := false
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_inputs()
+	Fx.world = self
+	Fx.mask_until = 0.0
+	level = Level.new()
+	level.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(level)
+	level.build()
+	nav = Nav.new()
+	nav.build(level.walls, level.props)
+	for w in level.walls:
+		w.changed.connect(func(_w): _nav_dirty = true)
+	squad = Squad.new()
+	squad.nav = nav
+	player = Player.new()
+	player.process_mode = Node.PROCESS_MODE_PAUSABLE
+	player.position = level.player_spawn
+	add_child(player)
+	player.died.connect(func(): result = "YOU WENT DOWN")
+	for s in level.droid_spawns:
+		var d := Droid.new()
+		d.process_mode = Node.PROCESS_MODE_PAUSABLE
+		d.nav = nav
+		d.squad = squad
+		d.player = player
+		d.position = s[0]
+		d.patrol = s[1]
+		d.facing = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
+		add_child(d)
+		droids.append(d)
+		d.destroyed.connect(_on_destroyed)
+	squad.droids = droids
+	for p in level.pickups:
+		var node := Node3D.new()
+		node.position = p[1]
+		var col: Color = {"stim": Color(0.25, 1.0, 0.45), "armor": Color(0.3, 0.65, 1.0), "ammo": Color(1.0, 0.75, 0.2)}[p[0]]
+		Fx.box(node, Vector3(0.3, 0.2, 0.22), Vector3.ZERO, Fx.mat(col, 0.4, 0.3, 1.2))
+		add_child(node)
+		pickups.append([p[0], node])
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var hud := Hud.new()
+	hud.player = player
+	hud.game = self
+	layer.add_child(hud)
+
+func _on_destroyed(_d) -> void:
+	if droids_left() == 0 and result == "":
+		result = "BUILDING CLEAR"
+
+func droids_left() -> int:
+	return droids.filter(func(d): return d.health > 0.0).size()
+
+func alert_level() -> String:
+	var out := "UNDETECTED"
+	for d in droids:
+		if d.health <= 0.0:
+			continue
+		if d.sees and d.awareness >= 1.0:
+			return "SPOTTED"
+		if d.state != d.S.PATROL or d.awareness > 0.0:
+			out = "SUSPICIOUS"
+	return out
+
+func _process(delta: float) -> void:
+	# Nothing moves while the briefing is up.
+	get_tree().paused = show_help
+	if show_help:
+		return
+	if result == "" and not show_help:
+		elapsed += delta
+	if _nav_dirty:
+		_nav_dirty = false
+		nav.refresh()
+	for p in pickups.duplicate():
+		p[1].rotate_y(delta * 1.5)
+		if p[1].global_position.distance_to(player.global_position + Vector3.UP * 0.4) < 0.9 and player.collect(p[0]):
+			p[1].queue_free()
+			pickups.erase(p)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		show_help = false
+		get_viewport().set_input_as_handled()
+	if event.is_action_pressed("pause"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		show_help = true
+	if event.is_action_pressed("help"):
+		show_help = not show_help
+	if event.is_action_pressed("restart") and result != "":
+		get_tree().reload_current_scene()
+
+func _inputs() -> void:
+	var keys := {"forward": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D], "jump": [KEY_SPACE], "sprint": [KEY_SHIFT], "crouch": [KEY_C, KEY_CTRL],
+		"lean_left": [KEY_Q], "lean_right": [KEY_E], "reload": [KEY_R], "grenade": [KEY_G], "charge": [KEY_F], "detonate": [KEY_X],
+		"weapon1": [KEY_1], "weapon2": [KEY_2], "weapon3": [KEY_3], "weapon4": [KEY_4], "next_weapon": [KEY_TAB],
+		"pause": [KEY_ESCAPE], "help": [KEY_H], "restart": [KEY_ENTER], "fire": [], "aim": []}
+	for action in keys:
+		if InputMap.has_action(action):
+			continue
+		InputMap.add_action(action)
+		for k in keys[action]:
+			var e := InputEventKey.new()
+			e.physical_keycode = k
+			InputMap.action_add_event(action, e)
+	for pair in [["fire", MOUSE_BUTTON_LEFT], ["aim", MOUSE_BUTTON_RIGHT]]:
+		if InputMap.action_get_events(pair[0]).is_empty():
+			var e := InputEventMouseButton.new()
+			e.button_index = pair[1]
+			InputMap.action_add_event(pair[0], e)
