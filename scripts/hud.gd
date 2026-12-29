@@ -33,21 +33,14 @@ func _draw() -> void:
 			draw_line(c + d * 6.0, c + d * 13.0, Color(1.0, 0.35, 0.25), 3.0)
 	if player.hurt > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.05, 0.02, player.hurt * 0.5))
-	var w: Dictionary = player.WEAPONS[player.weapon]
-	_text("HEALTH %d" % int(ceil(player.health)), Vector2(30, size.y - 62), 30, Color(1.0, 0.45, 0.35) if player.health < 35 else Color.WHITE)
-	_text("ARMOR %d" % int(player.armor), Vector2(30, size.y - 30), 20, Color(0.55, 0.8, 1.0))
-	_text(w.name, Vector2(size.x - 300, size.y - 92), 20, Color(0.85, 0.85, 0.85))
-	_text("RELOADING" if player.reloading > 0.0 else "%d / %d" % [player.ammo[player.weapon], player.reserve[player.weapon]], Vector2(size.x - 300, size.y - 56), 34)
-	_text("Grenades %d   Charges %d%s" % [player.grenades, player.charges, "  (F to blow)" if player.planted.size() else ""], Vector2(size.x - 300, size.y - 26), 18)
-	_text("Droids left: %d" % game.droids_left(), Vector2(30, 40), 24)
-	var alert: String = game.alert_level()
-	_text(alert, Vector2(30, 70), 20, {"UNDETECTED": Color(0.5, 0.9, 1.0), "SUSPICIOUS": Color(1.0, 0.8, 0.2), "SPOTTED": Color(1.0, 0.3, 0.2)}[alert])
+	_status()
+	_minimap()
 	if Fx.masked():
 		_text("NOISE COVER: move now", Vector2(c.x, 80), 26, Color(1.0, 0.75, 0.25), true)
 	if player.blocked and player.alive:
 		_text("Too tight for this gun. Press 4 for the sidearm.", Vector2(c.x, c.y + 70), 20, Color.WHITE, true)
 	if game.show_help:
-		var lines := ["NIGHT SHIFT: clear the ramen bar", "",
+		var lines := ["FLOODED TEMPLE: clear out the droids" if game.map == "temple" else "NIGHT SHIFT: clear the ramen bar", "M swaps between the temple and the ramen bar",
 			"WASD move    Shift sprint (loud)    Ctrl crouch (quiet)    Space jump", "Slide: Ctrl while sprinting, or Ctrl in the air after a jump",
 			"Q / E lean    Right click aim    Left click fire    R reload",
 			"1 carbine    2 heavy rifle    3 sniper    4 sidearm", "G grenade    F stick breach charge, F again blows it", "",
@@ -60,3 +53,75 @@ func _draw() -> void:
 		draw_rect(Rect2(0, c.y - 80, size.x, 150), Color(0, 0, 0, 0.75))
 		_text(game.result, Vector2(c.x, c.y - 10), 48, Color.WHITE, true)
 		_text("Time %d s.  Press Enter to run it again." % int(game.elapsed), Vector2(c.x, c.y + 40), 22, Color.WHITE, true)
+
+func _panel(r: Rect2, a := 0.55) -> void:
+	draw_rect(r, Color(0.02, 0.03, 0.04, a))
+
+## Laid out after the concept art: health bottom left, weapon bottom right, objective on top.
+func _status() -> void:
+	var w: Dictionary = player.WEAPONS[player.weapon]
+	var base := Vector2(36, size.y - 36)
+	# Soldier mark.
+	draw_circle(base + Vector2(14, -52), 7, Color.WHITE)
+	draw_polyline([base + Vector2(14, -44), base + Vector2(10, -24), base + Vector2(2, -2)], Color.WHITE, 6.0)
+	draw_polyline([base + Vector2(10, -24), base + Vector2(22, -14), base + Vector2(24, -2)], Color.WHITE, 6.0)
+	draw_polyline([base + Vector2(4, -34), base + Vector2(20, -38), base + Vector2(32, -36)], Color.WHITE, 4.0)
+	var low: bool = player.health < 35
+	_text("%d" % int(ceil(player.health)), base + Vector2(48, -24), 36, Color(1.0, 0.4, 0.3) if low else Color.WHITE)
+	for i in 6:
+		var full: bool = player.health > i * 100.0 / 6.0
+		draw_rect(Rect2(base + Vector2(48 + i * 27, -14), Vector2(23, 10)), Color(0.92, 0.94, 0.96) if full else Color(1, 1, 1, 0.16))
+	if player.armor > 0.0:
+		draw_rect(Rect2(base + Vector2(48, -1), Vector2(158.0 * player.armor / 75.0, 4)), Color(0.45, 0.75, 1.0))
+	var right := Vector2(size.x - 36, size.y - 40)
+	_text(w.name.to_upper(), right + Vector2(-330, -48), 16, Color(0.8, 0.84, 0.88))
+	_text("RELOADING" if player.reloading > 0.0 else "%d" % player.ammo[player.weapon], right + Vector2(-330, 0), 24 if player.reloading > 0.0 else 44)
+	if player.reloading <= 0.0:
+		_text("| %d" % player.reserve[player.weapon], right + Vector2(-268, 0), 22, Color(0.75, 0.78, 0.82))
+	# Grenades and charges.
+	draw_circle(right + Vector2(-146, -12), 10, Color.WHITE)
+	draw_rect(Rect2(right + Vector2(-150, -28), Vector2(8, 7)), Color.WHITE)
+	_text("%d" % player.grenades, right + Vector2(-128, -3), 24)
+	draw_rect(Rect2(right + Vector2(-78, -27), Vector2(15, 26)), Color.WHITE)
+	draw_rect(Rect2(right + Vector2(-74, -22), Vector2(7, 5)), Color(1.0, 0.25, 0.2))
+	_text("%d" % player.charges, right + Vector2(-52, -3), 24)
+	if player.planted.size() > 0:
+		_text("F TO BLOW", right + Vector2(-80, -40), 16, Color(1.0, 0.5, 0.35))
+	# Objective.
+	var mid := size.x * 0.5
+	_panel(Rect2(mid - 190, 14, 380, 58))
+	var d := Vector2(mid - 158, 43)
+	draw_polyline([d + Vector2(0, -15), d + Vector2(15, 0), d + Vector2(0, 15), d + Vector2(-15, 0), d + Vector2(0, -15)], Color(1.0, 0.7, 0.2), 3.0)
+	draw_circle(d, 3.5, Color(1.0, 0.7, 0.2))
+	_text("OBJECTIVE", Vector2(mid - 126, 36), 14, Color(0.75, 0.78, 0.82))
+	_text(game.level.objective, Vector2(mid - 126, 60), 21)
+
+func _minimap() -> void:
+	var c := Vector2(size.x - 112, 112)
+	var r := 86.0
+	draw_circle(c, r, Color(0.02, 0.04, 0.05, 0.62))
+	draw_arc(c, r, 0, TAU, 64, Color(1, 1, 1, 0.45), 2.0)
+	var me := Vector2(player.global_position.x, player.global_position.z)
+	var turn: float = player.rotation.y
+	var put := func(p: Vector2) -> Vector2: return (p - me).rotated(turn) * 5.0
+	for wall in game.level.walls:
+		var a: Vector2 = put.call(wall.a)
+		var b: Vector2 = put.call(wall.b)
+		var hit := Geometry2D.segment_intersects_circle(a, b, Vector2.ZERO, r - 4)
+		if a.length() > r - 4 and hit >= 0.0:
+			a = a.lerp(b, hit)
+		var back := Geometry2D.segment_intersects_circle(b, a, Vector2.ZERO, r - 4)
+		if b.length() > r - 4 and back >= 0.0:
+			b = b.lerp(a, back)
+		if a.length() <= r and b.length() <= r:
+			draw_line(c + a, c + b, Color(0.7, 0.76, 0.8, 0.7), 2.0)
+	# Droids only show once they are alert or close.
+	for droid in game.droids:
+		if droid.health > 0.0 and (droid.state != droid.S.PATROL or droid.global_position.distance_to(player.global_position) < 9.0):
+			var p: Vector2 = put.call(Vector2(droid.global_position.x, droid.global_position.z))
+			if p.length() < r - 6:
+				draw_circle(c + p, 4.0, Color(1.0, 0.25, 0.2))
+	draw_colored_polygon([c + Vector2(0, -8), c + Vector2(6, 7), c + Vector2(-6, 7)], Color(1.0, 0.75, 0.25))
+	_text("%d LEFT" % game.droids_left(), c + Vector2(0, r + 20), 16, Color.WHITE, true)
+	var alert: String = game.alert_level()
+	_text(alert, c + Vector2(0, r + 42), 16, {"UNDETECTED": Color(0.5, 0.9, 1.0), "SUSPICIOUS": Color(1.0, 0.8, 0.2), "SPOTTED": Color(1.0, 0.3, 0.2)}[alert], true)

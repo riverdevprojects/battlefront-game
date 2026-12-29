@@ -11,6 +11,9 @@ var droid_spawns: Array = []
 var pickups: Array = []
 var player_spawn := Vector3(6.4, 0.05, 17.0)
 var environment: Environment
+var extent := Vector2(24, 18)
+var screen_fx := true
+var objective := "CLEAR THE RAMEN BAR"
 
 const PUDDLE := """
 shader_type spatial;

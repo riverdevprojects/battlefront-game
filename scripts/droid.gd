@@ -514,7 +514,7 @@ func find_cover() -> Vector3:
 	var best_cost := INF
 	for i in 24:
 		var p := global_position + Vector3(randf_range(1.0, 4.5), 0, 0).rotated(Vector3.UP, randf() * TAU)
-		if p.x < 0.5 or p.z < 0.5 or p.x > 23.5 or p.z > 17.5 or nav.grid.is_point_solid(nav.cell(p)):
+		if p.x < 0.5 or p.z < 0.5 or p.x > nav.size.x * nav.STEP - 0.5 or p.z > nav.size.y * nav.STEP - 0.5 or nav.grid.is_point_solid(nav.cell(p)):
 			continue
 		if space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, p + Vector3.UP * 1.3, 1)).is_empty():
 			continue

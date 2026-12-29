@@ -1,11 +1,15 @@
 extends Node3D
 
 const Level := preload("res://scripts/level.gd")
+const Temple := preload("res://scripts/temple.gd")
 const Nav := preload("res://scripts/nav.gd")
 const Squad := preload("res://scripts/squad.gd")
 const Droid := preload("res://scripts/droid.gd")
 const Player := preload("res://scripts/player.gd")
 const Hud := preload("res://scripts/hud.gd")
+
+## Which map to load. M swaps them.
+static var map := "temple"
 
 var level
 var nav
@@ -23,9 +27,9 @@ var low_graphics := false
 func set_low_graphics(low: bool) -> void:
 	low_graphics = low
 	var e: Environment = level.environment
-	e.ssao_enabled = not low
-	e.ssil_enabled = not low
-	e.ssr_enabled = not low
+	e.ssao_enabled = not low and level.screen_fx
+	e.ssil_enabled = not low and level.screen_fx
+	e.ssr_enabled = not low and level.screen_fx
 	get_viewport().scaling_3d_scale = 0.7 if low else 1.0
 	for l in get_tree().get_nodes_in_group("shadow_lamps"):
 		l.shadow_enabled = not low
@@ -35,11 +39,12 @@ func _ready() -> void:
 	_inputs()
 	Fx.world = self
 	Fx.mask_until = 0.0
-	level = Level.new()
+	level = Temple.new() if map == "temple" else Level.new()
 	level.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(level)
 	level.build()
 	nav = Nav.new()
+	nav.size = Vector2i(level.extent / Nav.STEP)
 	nav.build(level.walls, level.props)
 	for w in level.walls:
 		w.changed.connect(func(_w): _nav_dirty = true)
@@ -124,6 +129,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		show_help = true
 	if event.is_action_pressed("graphics"):
 		set_low_graphics(not low_graphics)
+	if event.is_action_pressed("swap_map"):
+		map = "ramen" if map == "temple" else "temple"
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		get_tree().paused = false
+		get_tree().reload_current_scene()
+		return
 	if event.is_action_pressed("help"):
 		show_help = not show_help
 	if event.is_action_pressed("restart") and result != "":
@@ -133,7 +144,7 @@ func _inputs() -> void:
 	var keys := {"forward": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D], "jump": [KEY_SPACE], "sprint": [KEY_SHIFT], "crouch": [KEY_CTRL, KEY_C],
 		"lean_left": [KEY_Q], "lean_right": [KEY_E], "reload": [KEY_R], "grenade": [KEY_G], "charge": [KEY_F],
 		"weapon1": [KEY_1], "weapon2": [KEY_2], "weapon3": [KEY_3], "weapon4": [KEY_4], "next_weapon": [KEY_TAB],
-		"pause": [KEY_ESCAPE], "help": [KEY_H], "restart": [KEY_ENTER], "graphics": [KEY_V], "fire": [], "aim": []}
+		"pause": [KEY_ESCAPE], "help": [KEY_H], "restart": [KEY_ENTER], "graphics": [KEY_V], "swap_map": [KEY_M], "fire": [], "aim": []}
 	for action in keys:
 		if InputMap.has_action(action):
 			continue

@@ -18,6 +18,7 @@ func _init() -> void:
 func _run() -> void:
 	await process_frame
 	var fx: Node = root.get_node("Fx")
+	load("res://scripts/main.gd").map = "ramen"
 	var game: Node = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	game.show_help = false
@@ -206,6 +207,30 @@ func _run() -> void:
 	check(Input.is_action_pressed("fire") and not Input.is_action_pressed("aim"), "mac ctrl-click fires")
 	player.mac_click(false, true)
 	check(not Input.is_action_pressed("fire"), "mac ctrl-click releases")
+
+	# The temple map: everyone can reach the start, and the start is safe.
+	game.queue_free()
+	await frames(5)
+	load("res://scripts/main.gd").map = "temple"
+	game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	game.show_help = false
+	player = game.player
+	await frames(20)
+	var home := Vector3(player.global_position.x, 0, player.global_position.z)
+	var ok := 0
+	for d in game.droids:
+		var path: PackedVector3Array = game.nav.path(d.global_position, home)
+		if path.size() > 0 and path[path.size() - 1].distance_to(home) < 0.8:
+			ok += 1
+	check(ok == game.droids.size() and ok >= 6, "temple: all droids can reach the start (%d/%d)" % [ok, game.droids.size()])
+	await frames(600)
+	check(player.health == 100.0, "temple: the start is safe (%d hp)" % int(player.health))
+	var down := 0
+	for d in game.droids:
+		if absf(d.global_position.y) > 0.3:
+			down += 1
+	check(down == 0, "temple: droids stay on the floor")
 
 	print("FAILURES: %d" % fails)
 	quit(1 if fails else 0)

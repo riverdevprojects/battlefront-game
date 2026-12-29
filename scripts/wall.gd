@@ -137,7 +137,12 @@ func rebuild() -> void:
 			_shapes.append(shape)
 			any = true
 	_mesh.mesh = st.commit() if any else null
-	_mesh.material_override = Style.wall(surface, global_transform.basis.z.normalized() if is_inside_tree() else transform.basis.z.normalized())
+	if surface == "stone":
+		_mesh.material_override = Fx.pbr("block", Color(0.5, 0.53, 0.55), 0.42, 0.55)
+	elif surface == "wood":
+		_mesh.material_override = Fx.pbr("wood", Color(0.55, 0.42, 0.32), 0.6, 0.7)
+	else:
+		_mesh.material_override = Style.wall(surface, global_transform.basis.z.normalized() if is_inside_tree() else transform.basis.z.normalized())
 	_update_frames()
 	changed.emit(self)
 
