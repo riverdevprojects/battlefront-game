@@ -102,6 +102,29 @@ func _run() -> void:
 	check(states.has(spot.S.FLANK), "squad mates flank")
 	check(player.health < hp, "droids can hit the player (%d hp)" % int(player.health))
 
+	# Cover really protects you.
+	var crate := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bx := BoxShape3D.new()
+	bx.size = Vector3(0.3, 3.0, 2.0)
+	cs.shape = bx
+	crate.add_child(cs)
+	game.add_child(crate)
+	for d in game.droids:
+		d.set_physics_process(false)
+	spot.global_position = Vector3(6.0, 0, 11.4)
+	spot.facing = Vector3(1, 0, 0)
+	spot._body.rotation.y = PI / 2
+	player.position = Vector3(9.8, 0.05, 11.4)
+	crate.position = Vector3(8.5, 1.5, 11.4)
+	await frames(3)
+	player.health = 100.0
+	player.alive = true
+	for i in 60:
+		spot.shoot_wait = 0.0
+		spot._shoot(0.1)
+	check(player.health == 100.0, "cover stops droid fire")
+
 	# Kill them all.
 	for d in game.droids:
 		if d.health > 0:

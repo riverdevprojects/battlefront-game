@@ -29,7 +29,7 @@ func refresh() -> void:
 			if w.blocks_column(c):
 				var p0: Vector2 = w.a + dir * (c * w.CELL)
 				var p1: Vector2 = w.a + dir * ((c + 1) * w.CELL)
-				_block(Rect2(p0, Vector2.ZERO).expand(p1).grow(RADIUS))
+				_block(Rect2(p0, Vector2.ZERO).expand(p1).grow(RADIUS + w.thickness * 0.5))
 
 func _block(r: Rect2) -> void:
 	for x in range(maxi(0, int(r.position.x / STEP)), mini(size.x, int(r.end.x / STEP) + 1)):

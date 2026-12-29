@@ -75,7 +75,7 @@ func breach(world_pos: Vector3) -> void:
 	cut(centre - 0.7, centre + 0.7, 0.0, 2.2)
 
 func blocks_column(c: int) -> bool:
-	for r in range(1, mini(rows, 9)):
+	for r in range(0, mini(rows, 9)):
 		if cells[r * cols + c] == 1:
 			return true
 	return false

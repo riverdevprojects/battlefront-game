@@ -100,10 +100,13 @@ func _process(delta: float) -> void:
 			pickups.erase(p)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseButton and event.pressed and (show_help or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		show_help = false
+		# The click that starts the game must not also fire the gun.
+		player.wait_for_release = true
 		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("pause"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		show_help = true

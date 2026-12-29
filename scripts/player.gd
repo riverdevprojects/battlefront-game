@@ -31,6 +31,7 @@ var blocked := false
 var alive := true
 var hurt := 0.0
 var hit_marker := 0.0
+var wait_for_release := false
 var pitch := 0.0
 var _step := 0.0
 var _collider: CollisionShape3D
@@ -149,15 +150,15 @@ func _physics_process(delta: float) -> void:
 			var loud := 2.5 if crouching else (16.0 if sprinting else 8.0)
 			Fx.play("step", global_position, -18.0 if crouching else (-2.0 if sprinting else -9.0))
 			Fx.make_noise(global_position, loud, "step")
-	# Lean, stopped short of walls.
-	var want := Input.get_axis("lean_left", "lean_right")
-	if want != 0.0:
+	# Lean, stopped short of walls (checked every frame, so turning into one pulls you back).
+	lean = move_toward(lean, Input.get_axis("lean_left", "lean_right"), delta * 5.0)
+	if absf(lean) > 0.001:
 		var from := global_position + Vector3.UP * lerpf(1.6, 1.05, crouch)
-		var q := PhysicsRayQueryParameters3D.create(from, from + global_transform.basis.x * signf(want) * 0.75, 1)
+		var side := signf(lean)
+		var q := PhysicsRayQueryParameters3D.create(from, from + global_transform.basis.x * side * 0.75, 1)
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
 		if hit:
-			want *= clampf((from.distance_to(hit.position) - 0.2) / 0.55, 0.0, 1.0)
-	lean = move_toward(lean, want, delta * 5.0)
+			lean = side * minf(absf(lean), maxf(0.0, (from.distance_to(hit.position) - 0.2) / 0.55))
 	camera.position = Vector3(lean * 0.55, lerpf(1.6, 1.05, crouch), 0)
 	camera.rotation = Vector3(pitch, 0, -lean * 0.2)
 	camera.fov = lerpf(82.0 if sprinting else 75.0, w.zoom, ads)
@@ -170,6 +171,9 @@ func _physics_process(delta: float) -> void:
 	view.speed = flat
 	view.sprinting = sprinting
 	view.scoped = weapon == 2 and ads > 0.85
+	if wait_for_release:
+		wait_for_release = Input.is_action_pressed("fire")
+		return
 	var trigger := Input.is_action_pressed("fire") if w.auto else Input.is_action_just_pressed("fire")
 	if trigger and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		fire()
@@ -230,6 +234,7 @@ func throw_grenade() -> void:
 		return
 	grenades -= 1
 	var g := preload("res://scripts/grenade.gd").new()
+	g.process_mode = Node.PROCESS_MODE_PAUSABLE
 	get_parent().add_child(g)
 	g.global_position = eye() - camera.global_transform.basis.z * 0.35
 	g.linear_velocity = -camera.global_transform.basis.z * 11.0 + Vector3.UP * 2.0
