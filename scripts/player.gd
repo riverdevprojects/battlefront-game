@@ -32,6 +32,43 @@ var alive := true
 var hurt := 0.0
 var hit_marker := 0.0
 var wait_for_release := false
+var slide := 0.0
+var _slide_queued := false
+var _slide_dir := Vector3.ZERO
+var _was_crouch := false
+var _was_sprinting := false
+var _rmb := false
+var _ctrl_fire := false
+
+const SLIDE_TIME := 0.8
+
+## macOS reports Control + left click as a right click, which would break crouch-shooting.
+func _input(event: InputEvent) -> void:
+	if OS.get_name() == "macOS" and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		mac_click(event.pressed, event.ctrl_pressed)
+
+func mac_click(pressed: bool, ctrl: bool) -> void:
+	if pressed and ctrl:
+		_ctrl_fire = true
+		if not _rmb:
+			Input.action_release("aim")
+		Input.action_press("fire")
+	elif not pressed and _ctrl_fire:
+		_ctrl_fire = false
+		Input.action_release("fire")
+		if _rmb:
+			Input.action_press("aim")
+	else:
+		_rmb = pressed
+
+func start_slide() -> void:
+	var flat := Vector3(velocity.x, 0, velocity.z)
+	if flat.length() < 2.0:
+		return
+	slide = SLIDE_TIME
+	_slide_dir = flat.normalized()
+	Fx.play("step", global_position, 2.0)
+	Fx.make_noise(global_position, 16.0, "step")
 var pitch := 0.0
 var _step := 0.0
 var _collider: CollisionShape3D
@@ -85,9 +122,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("grenade"):
 		throw_grenade()
 	if event.is_action_pressed("charge"):
-		plant_charge()
-	if event.is_action_pressed("detonate"):
-		detonate()
+		use_charge()
 
 func switch_to(i: int) -> void:
 	if i == weapon:
@@ -123,12 +158,26 @@ func _physics_process(delta: float) -> void:
 			Fx.play("click")
 	var input := Input.get_vector("left", "right", "forward", "back")
 	var crouching := Input.is_action_pressed("crouch")
-	crouch = move_toward(crouch, 1.0 if crouching else 0.0, delta * 5.0)
+	var crouch_pressed := crouching and not _was_crouch
+	_was_crouch = crouching
+	# Slide: crouch while sprinting, or crouch in the air to slide as you land.
+	if crouch_pressed:
+		if not is_on_floor():
+			_slide_queued = true
+		elif _was_sprinting:
+			start_slide()
+	if _slide_queued and is_on_floor():
+		_slide_queued = false
+		start_slide()
+	slide = maxf(0.0, slide - delta)
+	var low := crouching or slide > 0.0
+	crouch = move_toward(crouch, 1.0 if low else 0.0, delta * (9.0 if slide > 0.0 else 5.0))
 	_capsule.height = lerpf(1.75, 1.15, crouch)
 	_collider.position.y = _capsule.height * 0.5
 	var aiming := Input.is_action_pressed("aim") and reloading <= 0.0 and not blocked
 	ads = move_toward(ads, 1.0 if aiming else 0.0, delta * 6.0)
-	var sprinting := Input.is_action_pressed("sprint") and input.y < 0 and not crouching and not aiming
+	var sprinting := Input.is_action_pressed("sprint") and input.y < 0 and not low and not aiming
+	_was_sprinting = sprinting or (_was_sprinting and crouch_pressed)
 	var speed := 5.6 if sprinting else 3.6
 	if crouching:
 		speed = 1.8
@@ -137,12 +186,17 @@ func _physics_process(delta: float) -> void:
 	var wish := (global_transform.basis * Vector3(input.x, 0, input.y)).normalized() * speed
 	velocity.x = move_toward(velocity.x, wish.x, delta * 30.0)
 	velocity.z = move_toward(velocity.z, wish.z, delta * 30.0)
+	if slide > 0.0:
+		var push := lerpf(3.0, 8.8, slide / SLIDE_TIME)
+		velocity.x = _slide_dir.x * push
+		velocity.z = _slide_dir.z * push
 	velocity.y = velocity.y - 14.0 * delta if not is_on_floor() else 0.0
-	if Input.is_action_just_pressed("jump") and is_on_floor() and not crouching:
+	if Input.is_action_just_pressed("jump") and is_on_floor() and (not crouching or slide > 0.0):
+		slide = 0.0
 		velocity.y = 4.6
 	move_and_slide()
 	var flat := Vector2(velocity.x, velocity.z).length()
-	if is_on_floor() and flat > 0.5:
+	if is_on_floor() and flat > 0.5 and slide <= 0.0:
 		_step += flat * delta
 		if _step > 1.5:
 			_step = 0.0
@@ -160,7 +214,7 @@ func _physics_process(delta: float) -> void:
 		if hit:
 			lean = side * minf(absf(lean), maxf(0.0, (from.distance_to(hit.position) - 0.2) / 0.55))
 	camera.position = Vector3(lean * 0.55, lerpf(1.6, 1.05, crouch), 0)
-	camera.rotation = Vector3(pitch, 0, -lean * 0.2)
+	camera.rotation = Vector3(pitch, 0, -lean * 0.2 + 0.06 * minf(1.0, slide * 4.0))
 	camera.fov = lerpf(82.0 if sprinting else 75.0, w.zoom, ads)
 	# Long guns cannot be raised against a wall. The sidearm can, which is what it is for.
 	var reach := 0.85 if w.long else 0.3
@@ -239,6 +293,13 @@ func throw_grenade() -> void:
 	g.global_position = eye() - camera.global_transform.basis.z * 0.35
 	g.linear_velocity = -camera.global_transform.basis.z * 11.0 + Vector3.UP * 2.0
 	view.throw()
+
+## F sticks a charge on the wall; F again blows it.
+func use_charge() -> void:
+	if planted.is_empty():
+		plant_charge()
+	else:
+		detonate()
 
 func plant_charge() -> bool:
 	if charges <= 0 or not alive:

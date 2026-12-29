@@ -12,12 +12,13 @@ This is the first playable slice: one level, "Night Shift", a ramen bar held by 
 ## Controls
 | Key | Does |
 |---|---|
-| WASD, Shift, C, Space | move, sprint (loud), crouch (quiet), jump |
+| WASD, Shift, Ctrl (or C), Space | move, sprint (loud), crouch (quiet), jump |
+| Ctrl while sprinting, or in the air | slide (on landing) |
 | Q / E | lean |
 | Left / right click, R | fire, aim, reload |
 | 1 2 3 4 (or Tab) | carbine, heavy rifle, sniper, sidearm |
 | G | grenade |
-| F, then X | stick a breach charge on a wall, detonate |
+| F, F again | stick a breach charge on a wall, blow it |
 | H, Esc, Enter | help, pause, restart after a round |
 
 ## In this slice

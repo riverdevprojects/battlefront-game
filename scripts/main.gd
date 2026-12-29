@@ -116,8 +116,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_tree().reload_current_scene()
 
 func _inputs() -> void:
-	var keys := {"forward": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D], "jump": [KEY_SPACE], "sprint": [KEY_SHIFT], "crouch": [KEY_C, KEY_CTRL],
-		"lean_left": [KEY_Q], "lean_right": [KEY_E], "reload": [KEY_R], "grenade": [KEY_G], "charge": [KEY_F], "detonate": [KEY_X],
+	var keys := {"forward": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D], "jump": [KEY_SPACE], "sprint": [KEY_SHIFT], "crouch": [KEY_CTRL, KEY_C],
+		"lean_left": [KEY_Q], "lean_right": [KEY_E], "reload": [KEY_R], "grenade": [KEY_G], "charge": [KEY_F],
 		"weapon1": [KEY_1], "weapon2": [KEY_2], "weapon3": [KEY_3], "weapon4": [KEY_4], "next_weapon": [KEY_TAB],
 		"pause": [KEY_ESCAPE], "help": [KEY_H], "restart": [KEY_ENTER], "fire": [], "aim": []}
 	for action in keys:

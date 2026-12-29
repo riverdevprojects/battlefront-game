@@ -38,7 +38,7 @@ func _draw() -> void:
 	_text("ARMOR %d" % int(player.armor), Vector2(30, size.y - 30), 20, Color(0.55, 0.8, 1.0))
 	_text(w.name, Vector2(size.x - 300, size.y - 92), 20, Color(0.85, 0.85, 0.85))
 	_text("RELOADING" if player.reloading > 0.0 else "%d / %d" % [player.ammo[player.weapon], player.reserve[player.weapon]], Vector2(size.x - 300, size.y - 56), 34)
-	_text("Grenades %d   Charges %d%s" % [player.grenades, player.charges, "  (%d set, X)" % player.planted.size() if player.planted.size() else ""], Vector2(size.x - 300, size.y - 26), 18)
+	_text("Grenades %d   Charges %d%s" % [player.grenades, player.charges, "  (F to blow)" if player.planted.size() else ""], Vector2(size.x - 300, size.y - 26), 18)
 	_text("Droids left: %d" % game.droids_left(), Vector2(30, 40), 24)
 	var alert: String = game.alert_level()
 	_text(alert, Vector2(30, 70), 20, {"UNDETECTED": Color(0.5, 0.9, 1.0), "SUSPICIOUS": Color(1.0, 0.8, 0.2), "SPOTTED": Color(1.0, 0.3, 0.2)}[alert])
@@ -48,11 +48,12 @@ func _draw() -> void:
 		_text("Too tight for this gun. Press 4 for the sidearm.", Vector2(c.x, c.y + 70), 20, Color.WHITE, true)
 	if game.show_help:
 		var lines := ["NIGHT SHIFT: clear the ramen bar", "",
-			"WASD move    Shift sprint (loud)    C crouch (quiet)    Space jump", "Q / E lean    Right click aim    Left click fire    R reload",
-			"1 carbine    2 heavy rifle    3 sniper    4 sidearm", "G grenade    F stick breach charge on a wall    X detonate", "",
+			"WASD move    Shift sprint (loud)    Ctrl crouch (quiet)    Space jump", "Slide: Ctrl while sprinting, or Ctrl in the air after a jump",
+			"Q / E lean    Right click aim    Left click fire    R reload",
+			"1 carbine    2 heavy rifle    3 sniper    4 sidearm", "G grenade    F stick breach charge, F again blows it", "",
 			"Shoot thin walls to make peek holes, or to make noise somewhere you are not.", "Explosions cover your footsteps for a couple of seconds.", "",
 			"Click to start.    H shows this again.    Esc frees the mouse."]
-		draw_rect(Rect2(c - Vector2(430, 210), Vector2(860, 420)), Color(0.02, 0.03, 0.05, 0.88))
+		draw_rect(Rect2(c - Vector2(430, 225), Vector2(860, 460)), Color(0.02, 0.03, 0.05, 0.88))
 		for i in lines.size():
 			_text(lines[i], Vector2(c.x, c.y - 165 + i * 34), 28 if i == 0 else 20, Color.WHITE, true)
 	if game.result != "":

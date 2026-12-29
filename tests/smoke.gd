@@ -159,5 +159,53 @@ func _run() -> void:
 	player.throw_grenade()
 	await frames(150)
 	check(player.grenades == 2, "grenade thrown and goes off")
+	# Slide from a sprint, and from a jump.
+	for d in game.droids:
+		d.set_physics_process(false)
+	player.alive = true
+	player.health = 100.0
+	player.view.visible = true
+	player.position = Vector3(12.0, 0.05, 17.3)
+	player.rotation.y = PI / 2
+	Input.action_press("forward")
+	Input.action_press("sprint")
+	await frames(30)
+	Input.action_press("crouch")
+	await frames(3)
+	check(player.slide > 0.0, "crouch while sprinting slides")
+	await frames(60)
+	Input.action_release("crouch")
+	player.position = Vector3(16.0, 0.05, 17.3)
+	await frames(30)
+	Input.action_press("jump")
+	await frames(3)
+	Input.action_release("jump")
+	await frames(6)
+	Input.action_press("crouch")
+	var slid := false
+	for i in 60:
+		await physics_frame
+		slid = slid or player.slide > 0.0
+	check(slid, "crouch after a jump slides on landing")
+	for a in ["forward", "sprint", "crouch"]:
+		Input.action_release(a)
+
+	# F sticks, F again blows.
+	player.position = Vector3(7.4, 0.05, 6.8)
+	player.rotation.y = PI
+	player.charges = 3
+	await frames(20)
+	player.use_charge()
+	check(player.planted.size() == 1, "first F sticks a charge")
+	player.use_charge()
+	check(player.planted.is_empty() and player.charges == 2, "second F blows it")
+
+	# Mac: Control + click arrives as a right click and must fire, not aim.
+	Input.action_press("aim")
+	player.mac_click(true, true)
+	check(Input.is_action_pressed("fire") and not Input.is_action_pressed("aim"), "mac ctrl-click fires")
+	player.mac_click(false, true)
+	check(not Input.is_action_pressed("fire"), "mac ctrl-click releases")
+
 	print("FAILURES: %d" % fails)
 	quit(1 if fails else 0)
