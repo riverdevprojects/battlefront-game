@@ -60,38 +60,10 @@ void fragment() {
 }
 """
 
-const CLOTH := """
-shader_type spatial;
-render_mode cull_disabled;
-uniform vec3 color : source_color;
-void vertex() {
-	float drop = 0.5 - VERTEX.y / 6.0;
-	VERTEX.z += sin(TIME * 1.7 + VERTEX.y * 2.2 + VERTEX.x * 1.3) * 0.09 * drop;
-}
-void fragment() {
-	ALBEDO = color * (0.75 + 0.25 * sin(UV.x * 31.0));
-	ROUGHNESS = 0.75;
-	EMISSION = color * 0.12;
-}
-"""
-
-const STORM := """
-shader_type sky;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
-void sky() {
-	vec2 p = EYEDIR.xz / max(EYEDIR.y + 0.25, 0.1) * 1.6;
-	float n = noise(p) * 0.55 + noise(p * 2.7) * 0.3 + noise(p * 6.1) * 0.15;
-	vec3 c = mix(vec3(0.05, 0.08, 0.12), vec3(0.34, 0.44, 0.55), smoothstep(0.38, 0.75, n));
-	c = mix(vec3(0.24, 0.32, 0.40), c, smoothstep(0.0, 0.35, EYEDIR.y));
-	COLOR = c;
-}
-"""
+const Stonework := preload("res://scripts/stonework.gd")
 
 var rng := RandomNumberGenerator.new()
+var stonework: RefCounted
 var _flames: Array = []
 
 func build() -> void:
@@ -100,6 +72,7 @@ func build() -> void:
 	objective = "CLEAR THE TEMPLE"
 	player_spawn = Vector3(12.3, 0.05, 29.8)
 	rng.seed = 4
+	stonework = Stonework.new()
 	_sky()
 	_floor_and_water()
 	_cliffs()
@@ -124,11 +97,18 @@ func build() -> void:
 # --- helpers ----------------------------------------------------------------------------------
 
 func _rock_mat(tint: Color, rough := 0.5) -> StandardMaterial3D:
-	return Fx.pbr("block", tint, 0.34, rough)
+	return Fx.pbr("rock", tint, 0.45, rough)
+
+## Scanned walls are warmer and brighter than the storm calls for; this cools them.
+func _cool(tint: Color) -> Color:
+	return Color(1, 1, 1) if tint == STONE_MID else Color(0.66, 0.69, 0.74)
 
 ## A solid stone block. `walk` adds it to the droids' path map.
 func _stone(size: Vector3, pos: Vector3, tint := STONE_MID, solid := true, walk := true, tex := "block") -> void:
-	Fx.box(self, size, pos, Fx.pbr(tex, tint, 0.34, 0.55))
+	if size.y >= 1.8 and maxf(size.x, size.z) >= 1.8:
+		stonework.wall(self, size, pos, _cool(tint))
+	else:
+		stonework.blocks(self, size, pos, _rock_mat(tint.lightened(0.12), 0.55))
 	if solid:
 		_collide(size, pos, walk and pos.y - size.y * 0.5 < 1.0)
 
@@ -144,6 +124,12 @@ func _scan(asset: String, pos: Vector3, yaw := 0.0, s := 1.0, tint: Variant = nu
 		for m in node.find_children("*", "MeshInstance3D", true, false):
 			(m as MeshInstance3D).material_override = tint
 	return holder
+
+## Far scenery: no shadows, and the lighter mesh versions, so it costs little.
+func _backdrop(asset: String, pos: Vector3, yaw: float, s: float) -> void:
+	for m in _scan(asset, pos, yaw, s).find_children("*", "MeshInstance3D", true, false):
+		(m as MeshInstance3D).lod_bias = 0.15
+		(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _quad(size: Vector2, pos: Vector3, code: String, params := {}, yaw := 0.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -210,18 +196,18 @@ func _sky() -> void:
 	var we := WorldEnvironment.new()
 	var e := Environment.new()
 	var sky := Sky.new()
-	var sm := ShaderMaterial.new()
-	sm.shader = Style.shader(STORM)
+	var sm := PanoramaSkyMaterial.new()
+	sm.panorama = load("res://assets/sky/storm.hdr")
+	sm.energy_multiplier = 0.2
 	sky.sky_material = sm
-	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	e.background_mode = Environment.BG_SKY
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.38, 0.52, 0.68)
 	e.ambient_light_energy = 0.8
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	e.tonemap_exposure = 1.1
+	e.tonemap_mode = Environment.TONE_MAPPER_ACES
+	e.tonemap_exposure = 1.15
 	e.glow_enabled = true
 	e.glow_intensity = 0.8
 	e.glow_bloom = 0.05
@@ -265,23 +251,31 @@ func _floor_and_water() -> void:
 		for x in [8.35, 23.65]:
 			_stone(Vector3(0.4, 0.16, 3.2), Vector3(x, 0.08, z), STONE_DARK, false)
 
-## Rough stone walls round the whole court, with scanned rock and water pouring over them.
+## Castle walls round the whole court, with towers, cliffs behind and water pouring over.
 func _cliffs() -> void:
-	for side in [[Vector3(0.0, 0, 16), Vector3(0.8, 7, 34)], [Vector3(32.0, 0, 16), Vector3(0.8, 7, 34)], [Vector3(16, 0, 32.0), Vector3(34, 7, 0.8)], [Vector3(16, 0, 0.0), Vector3(34, 9, 0.8)]]:
-		var at: Vector3 = side[0]
-		var size: Vector3 = side[1]
-		_stone(size, at + Vector3(0, size.y * 0.5, 0), STONE_DARK, true, true, "rock")
-	for i in 9:
-		var z := 2.0 + i * 3.6
-		for x in [-0.9, 32.9]:
-			_scan("rock_face_01" if i % 2 else "rock_face_02", Vector3(x, 4.6 + rng.randf() * 1.8, z + rng.randf()), 90.0 if x < 16 else -90.0, 1.35 + rng.randf() * 0.5)
-			if i % 3 == 1:
-				_stone(Vector3(1.1, 3.0 + rng.randf() * 3.0, 1.4), Vector3(x + (0.9 if x < 16 else -0.9), 8.0, z), STONE_DARK, false, false, "stone")
-	for i in 6:
-		_scan("rock_face_01", Vector3(3.0 + i * 5.4, 5.5 + rng.randf(), 32.8), 180.0, 1.5)
-	_waterfall(0.75, 23.0, 2.4, 7.5, 0.0, 90.0)
-	_waterfall(31.25, 8.0, 3.0, 8.0, 0.0, -90.0)
-	_waterfall(31.25, 25.0, 1.8, 7.0, 0.0, -90.0)
+	var tint := Color(0.62, 0.66, 0.70)
+	# [visual size, visual centre, collision size, collision centre]
+	for side in [
+			[Vector3(2.4, 6.4, 34), Vector3(-0.8, 3.2, 16), Vector3(0.8, 7, 34), Vector3(0.0, 3.5, 16)],
+			[Vector3(2.4, 6.4, 34), Vector3(32.8, 3.2, 16), Vector3(0.8, 7, 34), Vector3(32.0, 3.5, 16)],
+			[Vector3(34, 6.0, 2.4), Vector3(16, 3.0, 32.8), Vector3(34, 7, 0.8), Vector3(16, 3.5, 32.0)],
+			[Vector3(34, 8.0, 2.4), Vector3(16, 4.0, -0.9), Vector3(34, 9, 0.8), Vector3(16, 4.5, 0.0)]]:
+		stonework.wall(self, side[0], side[1], tint)
+		_collide(side[2], side[3], true)
+	for x in [-1.5, 33.5]:
+		stonework.piece(self, "tower_round", Vector3(7.5, 12.5, 7.5), Vector3(x, 6.25, -0.5), tint)
+		stonework.piece(self, "tower_round", Vector3(5.5, 9.0, 5.5), Vector3(x, 4.5, 21.0), tint)
+	for i in 4:
+		var z := 1.0 + i * 10.0
+		for x in [-7.0, 39.0]:
+			_backdrop("namaqualand_cliff_01", Vector3(x, rng.randf_range(2.0, 4.0), z + rng.randf_range(-2.0, 2.0)), 90.0 if x < 16 else -90.0, rng.randf_range(2.0, 2.7))
+		_backdrop("namaqualand_cliff_01", Vector3(-2.0 + i * 12.0, 3.0, 40.0), 180.0, rng.randf_range(2.0, 2.6))
+	# Mountains behind the temple.
+	for m in [[-18.0, -30.0, 4.2, 25.0], [8.0, -42.0, 5.2, -5.0], [34.0, -34.0, 4.6, -30.0], [56.0, -18.0, 4.0, -55.0], [-26.0, 2.0, 3.6, 70.0]]:
+		_backdrop("mountainside", Vector3(m[0], -3.0, m[1]), m[3], m[2])
+	_waterfall(0.75, 23.0, 2.4, 6.4, 0.0, 90.0)
+	_waterfall(31.25, 8.0, 3.0, 6.4, 0.0, -90.0)
+	_waterfall(31.25, 25.0, 1.8, 6.4, 0.0, -90.0)
 
 ## The temple front: stepped tiers, the great doorway, banners, windows and the guardian.
 func _facade() -> void:
@@ -322,9 +316,9 @@ func _facade() -> void:
 	for p in [Vector3(10, 2.8, 4.6), Vector3(22, 2.8, 4.6)]:
 		_lamp(p, EMBER, 1.3, 5.0)
 	# Banners.
-	_banner(Vector3(16.0, 8.3, 3.45), 2.1, 5.6)
-	_banner(Vector3(8.0, 4.0, 3.9), 1.3, 3.8)
-	_banner(Vector3(24.0, 4.0, 3.9), 1.3, 3.8)
+	_banner(Vector3(16.0, 8.3, 4.0), 2.1, 5.6)
+	_banner(Vector3(8.0, 4.0, 4.1), 1.3, 3.8)
+	_banner(Vector3(24.0, 4.0, 4.1), 1.3, 3.8)
 	_lamp(Vector3(16, 7.5, 5.2), Color(1.0, 0.25, 0.2), 1.6, 5.0)
 	# The guardian: a giant carved head watching the court.
 	_stone(Vector3(3.6, 2.0, 2.2), Vector3(23.2, 6.2, 2.4), STONE_DARK, false, false, "stone")
@@ -333,11 +327,19 @@ func _facade() -> void:
 	for x in [8.6, 23.4]:
 		_scan("lion_head", Vector3(x, 0.9, 5.0), 0.0, 4.0, _rock_mat(STONE_MID))
 		_stone(Vector3(1.6, 0.9, 1.4), Vector3(x, 0.45, 4.9), STONE_DARK, true, true, "stone")
+	for x in [11.9, 20.1]:
+		stonework.blocks(self, Vector3(1.1, 0.8, 1.1), Vector3(x, 0.4, 4.6), _rock_mat(STONE_DARK.lightened(0.2)))
+		_scan("gothic_statue", Vector3(x, 2.5, 4.6), 0.0, 1.7, _rock_mat(Color(0.55, 0.62, 0.60), 0.45))
+		_collide(Vector3(1.1, 2.6, 1.1), Vector3(x, 1.3, 4.6))
 	for f in [[10.2, 4.05, 1.5, 5.2], [21.8, 4.05, 1.2, 5.2], [13.4, 2.6, 1.0, 9.2], [6.0, 3.0, 2.0, 8.0], [26.8, 3.0, 2.6, 8.5]]:
 		_waterfall(f[0], f[1], f[2], f[3])
 
 func _banner(pos: Vector3, w: float, h: float) -> void:
-	_quad(Vector2(w, h), pos, CLOTH, {"color": BANNER})
+	# Hanging folds: narrow strips, each a little darker or lighter than the next.
+	var strips := 5
+	for i in strips:
+		var shade := BANNER.darkened(0.18 * (i % 2))
+		Fx.box(self, Vector3(w / strips, h, 0.04), pos + Vector3(-w * 0.5 + w / strips * (i + 0.5), 0, 0.015 * (i % 2)), _paint(shade, 0.8, 0.0))
 	Fx.box(self, Vector3(w + 0.25, 0.1, 0.1), pos + Vector3(0, h * 0.5, 0), _paint(Color(0.12, 0.09, 0.06), 0.4, 0.7))
 	# Emblem: a pale winged spear.
 	var pale := _paint(Color(0.85, 0.8, 0.74), 0.6, 0.0, 0.25)
@@ -381,16 +383,22 @@ func _temple_wall(a: Vector2, b: Vector2, kind: String, surface: String, cuts: A
 	walls.append(w)
 
 func _column(x: float, z: float, h: float) -> void:
-	var stone := Fx.pbr("block", STONE_MID, 0.5, 0.5)
-	var k := MK.new()
-	k.cyl(stone, Vector3(0, h * 0.5, 0), 0.46, h, Vector3.ZERO, 1, 12, 0.4)
-	for y in [0.2, 0.75]:
-		k.cyl(stone, Vector3(0, y, 0), 0.6 - y * 0.12, 0.3, Vector3.ZERO, 1, 8)
+	var stone := _rock_mat(STONE_MID.lightened(0.1), 0.55)
+	stonework.blocks(self, Vector3(1.2, 0.4, 1.2), Vector3(x, 0.2, z), stone)
+	var y := 0.4
+	while y < h - 0.05:
+		var drum := minf(0.75, h - y)
+		var w := 0.86 - 0.12 * y / 5.4
+		# Two blocks crossed at 45 degrees make a rounded drum.
+		for turn in [0.0, PI * 0.25]:
+			var mi := MeshInstance3D.new()
+			mi.mesh = stonework._rough[rng.randi() % 8]
+			mi.material_override = stone
+			mi.transform = Transform3D(Basis(Vector3.UP, turn + rng.randf_range(-0.08, 0.08)) * Basis.from_scale(Vector3(w, drum * 1.02, w) * Vector3(0.92, 1, 0.92)), Vector3(x + rng.randf_range(-0.02, 0.02), y + drum * 0.5, z + rng.randf_range(-0.02, 0.02)))
+			add_child(mi)
+		y += drum
 	if h > 4.0:
-		k.block(stone, Vector3(0, h + 0.2, 0), Vector3(1.25, 0.4, 1.25), Vector3.ZERO, 0.08)
-	else:
-		k.block(stone, Vector3(0.05, h + 0.05, 0), Vector3(0.55, 0.3, 0.6), Vector3(0.25, 0.6, 0.18), 0.05)
-	_place(k, Vector3(x, 0, z))
+		stonework.blocks(self, Vector3(1.35, 0.42, 1.35), Vector3(x, h + 0.2, z), stone)
 	_collide(Vector3(0.95, h, 0.95), Vector3(x, h * 0.5, z))
 
 ## A broken wall of loose blocks: cover, and the frame on the left of the first view.
@@ -408,7 +416,7 @@ func _ruin(from: Vector3, step: Vector3, heights: Array) -> void:
 			if y + h * 2.0 >= heights[i] and rng.randf() < 0.3:
 				y += h
 				continue
-			Fx.box(self, size, base + jitter + Vector3(0, y + h * 0.5, 0), Fx.pbr("stone", Color(0.42, 0.45, 0.46).darkened(rng.randf() * 0.25), 0.7, 0.5))
+			stonework.blocks(self, size * 1.04, base + jitter + Vector3(0, y + h * 0.5, 0), _rock_mat(Color(0.60, 0.63, 0.64).darkened(snappedf(rng.randf() * 0.3, 0.1)), 0.55))
 			y += h
 			row += 1
 		var cs := Vector3(0.62, heights[i], 0.55) if absf(step.x) > absf(step.z) else Vector3(0.55, heights[i], 0.62)
@@ -504,6 +512,18 @@ func _greenery() -> void:
 	_leaves(leaves)
 	for p in [Vector3(1.6, 0, 5.0), Vector3(30.3, 0, 4.6), Vector3(1.5, 0, 29.0), Vector3(30.4, 0, 30.0), Vector3(8.8, 0, 5.4), Vector3(23.0, 0, 30.6), Vector3(9.3, 0, 27.6), Vector3(1.4, 0, 9.0)]:
 		_scan("fern_02", p, rng.randf() * 360.0, 0.9)
+	# Fallen stone and mossy rock, so no edge is a clean line.
+	for i in 70:
+		var at := Vector3(rng.randf_range(0.8, 31.2), 0.0, rng.randf_range(5.0, 31.2))
+		if i % 3 == 0:
+			at.x = rng.randf_range(0.7, 1.8)
+		elif i % 3 == 1:
+			at.x = rng.randf_range(30.2, 31.3)
+		elif absf(at.x - 16.0) < 7.0:
+			at.x = 9.0 if i % 2 else 23.0
+		_scan("namaqualand_boulder_02", at, rng.randf() * 360.0, rng.randf_range(0.12, 0.38), _rock_mat(Color(0.45, 0.50, 0.50), 0.45))
+	for p in [Vector3(2.0, 0, 3.0), Vector3(29.5, 0, 3.5), Vector3(8.0, 0, 30.8), Vector3(19.0, 0, 30.8)]:
+		_scan("rock_moss_set_02", p, rng.randf() * 360.0, 0.7)
 	_scan("root_cluster_01", Vector3(2.0, 0, 30.0), 40.0, 0.8)
 	_scan("rock_moss_set_01", Vector3(28.5, 0, 30.5), 0.0, 0.55)
 	_collide(Vector3(3.0, 0.8, 2.0), Vector3(28.8, 0.4, 30.4))

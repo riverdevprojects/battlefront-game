@@ -40,3 +40,4 @@ skyscraper, drainage swimming), ships, mounts, loot and orbital strikes, multipl
     godot --path . -s tests/shots.gd -- /tmp/shots
 
 Textures and models in `assets/` are CC0 from Poly Haven, see `assets/CREDITS.md`.
+The temple now uses scanned castle walls, cliffs, mountains and a real storm sky.
