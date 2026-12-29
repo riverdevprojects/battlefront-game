@@ -191,7 +191,7 @@ func _run() -> void:
 		Input.action_release(a)
 
 	# F sticks, F again blows.
-	player.position = Vector3(7.4, 0.05, 6.8)
+	player.position = Vector3(2.7, 0.05, 6.8)
 	player.rotation.y = PI
 	player.charges = 3
 	await frames(20)

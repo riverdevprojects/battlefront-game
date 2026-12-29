@@ -184,8 +184,10 @@ func _physics_process(delta: float) -> void:
 	if aiming:
 		speed *= 0.6
 	var wish := (global_transform.basis * Vector3(input.x, 0, input.y)).normalized() * speed
-	velocity.x = move_toward(velocity.x, wish.x, delta * 30.0)
-	velocity.z = move_toward(velocity.z, wish.z, delta * 30.0)
+	# A queued slide keeps the jump's momentum until landing.
+	if not _slide_queued:
+		velocity.x = move_toward(velocity.x, wish.x, delta * 30.0)
+		velocity.z = move_toward(velocity.z, wish.z, delta * 30.0)
 	if slide > 0.0:
 		var push := lerpf(3.0, 8.8, slide / SLIDE_TIME)
 		velocity.x = _slide_dir.x * push
