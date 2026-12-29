@@ -53,6 +53,12 @@ func material(node_name: String, tint := Color.WHITE) -> Material:
 			m.roughness = 0.42 if kind == "leaf" else 0.85
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
 			if kind == "leaf":
+				# Mottle the flat vertex colour so leaves don't read as paper cut-outs.
+				m.albedo_texture = load("res://assets/textures/rock_color.jpg")
+				m.albedo_color = tint * Color(1.25, 1.3, 1.1)
+				m.uv1_triplanar = true
+				m.uv1_world_triplanar = true
+				m.uv1_scale = Vector3.ONE * 2.2
 				m.backlight_enabled = true
 				m.backlight = Color(0.12, 0.2, 0.08)
 		"hull", "metal":

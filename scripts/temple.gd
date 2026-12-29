@@ -48,15 +48,40 @@ float noise(vec2 p) {
 	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
 void fragment() {
-	float a = noise(vec2(UV.x * 26.0 + seed, UV.y * 3.0 - TIME * 3.2));
-	float b = noise(vec2(UV.x * 61.0 - seed, UV.y * 7.0 - TIME * 5.0));
+	float a = noise(vec2(UV.x * 11.0 + seed, UV.y * 2.0 - TIME * 2.4));
+	float b = noise(vec2(UV.x * 27.0 - seed, UV.y * 5.0 - TIME * 4.0));
 	float streak = smoothstep(0.35, 0.95, a * 0.65 + b * 0.45);
 	float wobble = (noise(vec2(UV.y * 9.0 - TIME * 4.0, seed)) - 0.5) * 0.3;
 	float x = UV.x + wobble * UV.y;
 	float edge = smoothstep(0.0, 0.34, x) * smoothstep(1.0, 0.66, x);
 	float gaps = smoothstep(0.2, 0.55, noise(vec2(UV.x * 9.0 + seed, UV.y * 2.0 - TIME * 2.0)));
-	ALBEDO = mix(vec3(0.18, 0.30, 0.40), vec3(0.70, 0.82, 0.90), streak);
-	ALPHA = edge * gaps * (0.12 + 0.68 * streak) * smoothstep(0.0, 0.08, UV.y) * smoothstep(1.0, 0.85, UV.y);
+	ALBEDO = mix(vec3(0.12, 0.22, 0.30), vec3(0.45, 0.58, 0.68), streak);
+	ALPHA = edge * gaps * (0.38 + 0.34 * streak) * smoothstep(0.0, 0.08, UV.y) * smoothstep(1.0, 0.85, UV.y);
+}
+"""
+
+const FLAME := """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform float seed = 0.0;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+void vertex() {
+	// Turn to the camera about the upright axis.
+	vec3 right = normalize(vec3(INV_VIEW_MATRIX[0].x, 0.0, INV_VIEW_MATRIX[0].z));
+	mat4 upright = mat4(vec4(right, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(cross(right, vec3(0.0, 1.0, 0.0)), 0.0), MODEL_MATRIX[3]);
+	MODELVIEW_MATRIX = VIEW_MATRIX * upright;
+}
+void fragment() {
+	float up = 1.0 - UV.y;
+	float n = noise(vec2(UV.x * 5.0 + seed, UV.y * 4.0 + TIME * 3.5)) * 0.65 + noise(vec2(UV.x * 11.0, UV.y * 9.0 + TIME * 6.0 + seed)) * 0.35;
+	float x = abs(UV.x - 0.5 + (n - 0.5) * 0.45 * up) * 2.0;
+	float body = smoothstep(0.0, 0.3, (1.0 - up * 0.85) - x - n * up * 0.7) * smoothstep(0.0, 0.12, UV.y) * smoothstep(1.0, 0.9, UV.y);
+	ALBEDO = mix(vec3(0.9, 0.16, 0.01), vec3(1.0, 0.72, 0.22), smoothstep(0.35, 1.0, body * (1.0 - up)));
+	ALPHA = body;
 }
 """
 
@@ -112,8 +137,17 @@ func _stone(size: Vector3, pos: Vector3, tint := STONE_MID, solid := true, walk 
 	if solid:
 		_collide(size, pos, walk and pos.y - size.y * 0.5 < 1.0)
 
+## Scans too heavy to draw as they come; tools/lighten.gd makes the light copies.
+const LIGHT := ["mountainside", "namaqualand_cliff_01", "root_cluster_01"]
+
 func _scan(asset: String, pos: Vector3, yaw := 0.0, s := 1.0, tint: Variant = null) -> Node3D:
-	var node: Node3D = load("res://assets/models/%s/%s.gltf" % [asset, asset]).instantiate()
+	var node: Node3D
+	if asset in LIGHT:
+		var light := MeshInstance3D.new()
+		light.mesh = load("res://assets/models/light/%s.res" % asset)
+		node = light
+	else:
+		node = load("res://assets/models/%s/%s.gltf" % [asset, asset]).instantiate()
 	var holder := Node3D.new()
 	holder.position = pos
 	holder.rotation.y = deg_to_rad(yaw)
@@ -121,7 +155,7 @@ func _scan(asset: String, pos: Vector3, yaw := 0.0, s := 1.0, tint: Variant = nu
 	holder.add_child(node)
 	add_child(holder)
 	if tint != null:
-		for m in node.find_children("*", "MeshInstance3D", true, false):
+		for m in node.find_children("*", "MeshInstance3D", true, false) + ([node] if node is MeshInstance3D else []):
 			(m as MeshInstance3D).material_override = tint
 	return holder
 
@@ -177,10 +211,16 @@ func _spray(pos: Vector3, box: Vector3, amount: int, size: float, color: Color, 
 	add_child(p)
 	return p
 
+## Three crossed tongues of fire that always face the player.
+func _flame(at: Vector3) -> void:
+	for i in 3:
+		var mi := _quad(Vector2(0.5 - i * 0.08, 0.85 - i * 0.14), at + Vector3((i - 1) * 0.09, 0.36 - i * 0.05, 0), FLAME, {"seed": at.x + i * 2.7})
+		mi.extra_cull_margin = 1.0
+
 func _waterfall(x: float, z: float, width: float, top: float, bottom := 0.0, yaw := 0.0) -> void:
 	_quad(Vector2(width, top - bottom), Vector3(x, (top + bottom) * 0.5, z), FALL, {"seed": x * 3.1}, yaw)
 	_quad(Vector2(width * 0.7, top - bottom), Vector3(x + 0.1, (top + bottom) * 0.5, z + 0.12), FALL, {"seed": x * 7.7}, yaw)
-	_spray(Vector3(x, bottom + 0.15, z + 0.4), Vector3(width * 0.45, 0.1, 0.3), 90, 0.05, Color(0.75, 0.86, 0.95, 0.35), 2.6, 0.9)
+	_spray(Vector3(x, bottom + 0.1, z + 0.4), Vector3(width * 0.45, 0.05, 0.3), 110, 0.013, Color(0.7, 0.82, 0.92, 0.3), 2.0, 0.6)
 	var sound := AudioStreamPlayer3D.new()
 	sound.stream = Fx.rain_loop()
 	sound.position = Vector3(x, bottom + 1.0, z + 0.5)
@@ -304,7 +344,7 @@ func _facade() -> void:
 	for p in [Vector3(8.1, 2.8, 4.6), Vector3(23.9, 2.8, 4.6)]:
 		_lamp(p, EMBER, 1.3, 5.0)
 	# Banners: the great one hangs from the second tier's cornice above the portal.
-	_banner(Vector3(16.0, 7.6, 2.62), 2.1, 4.6)
+	_banner(Vector3(16.0, 7.6, 4.95), 2.1, 4.6)  # in front of the pediment
 	_banner(Vector3(5.6, 3.7, 3.82), 1.1, 3.4)
 	_banner(Vector3(26.4, 3.7, 3.82), 1.1, 3.4)
 	_lamp(Vector3(16, 8.0, 4.6), Color(1.0, 0.25, 0.2), 1.6, 5.0)
@@ -392,7 +432,7 @@ func _chambers() -> void:
 		stonework.put(self, "roof", "dark_roof", Transform3D(Basis(Vector3.UP, 0.0 if outer < 16 else PI), Vector3(mid, 3.0, 15)), Color(0.6, 0.64, 0.68))
 		_collide(Vector3(hi - lo + 0.6, 0.35, 10.6), Vector3(mid, 3.17, 15), false)
 		for z in [12.5, 17.5]:
-			_lamp(Vector3(mid, 2.5, z), EMBER if z < 15 else Color(0.45, 0.7, 0.9), 1.1, 5.5)
+			_lamp(Vector3(mid, 2.5, z), EMBER if z < 15 else Color(0.45, 0.7, 0.9), 1.9, 6.0)
 		for p in [Vector3(mid - 1.6, 0, 11.3), Vector3(mid + 1.4, 0, 18.4)]:
 			_scan("wooden_crate_02", p, 90.0, 1.4)
 			_collide(Vector3(1.6, 0.65, 0.75), p + Vector3(0, 0.33, 0))
@@ -560,8 +600,8 @@ func _braziers() -> void:
 		stonework.put(self, "blocks", "stone_pedestal", Transform3D(Basis.IDENTITY, p), Color(0.66, 0.7, 0.74))
 		_collide(Vector3(0.7, 1.0, 0.7), p + Vector3(0, 0.5, 0))
 		_scan("stone_fire_pit", p + Vector3(0, 1.08, 0), 0.0, 0.6)
-		_spray(p + Vector3(0, 1.2, 0), Vector3(0.2, 0.05, 0.2), 40, 0.06, Color(1.0, 0.5, 0.12, 0.8), 1.3, 0.55, 1.5)
-		_spray(p + Vector3(0, 1.4, 0), Vector3(0.15, 0.05, 0.15), 14, 0.018, Color(1.0, 0.8, 0.35, 1.0), 2.4, 1.1, 0.4)
+		_flame(p + Vector3(0, 1.12, 0))
+		_spray(p + Vector3(0, 1.4, 0), Vector3(0.15, 0.05, 0.15), 10, 0.008, Color(1.0, 0.7, 0.25, 1.0), 2.4, 1.1, 0.4)
 		_lamp(p + Vector3(0, 1.7, 0), EMBER, 2.2, 7.5, true)
 
 func _dropship() -> void:

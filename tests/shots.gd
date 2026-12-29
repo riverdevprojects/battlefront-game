@@ -49,6 +49,9 @@ func _run() -> void:
 				d.facing = Vector3(0, 0, 1)
 				d._body.rotation.y = 0.0
 		root.disable_3d = false
+		# A patrolling droid parked on the camera hides the view.
+		for d in game.droids:
+			d.visible = d.global_position.distance_to(p.global_position) > 3.0
 		await frames(3)
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("%s/%s.png" % [out, i])
