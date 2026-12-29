@@ -26,7 +26,6 @@ func set_low_graphics(low: bool) -> void:
 	e.ssao_enabled = not low
 	e.ssil_enabled = not low
 	e.ssr_enabled = not low
-	e.volumetric_fog_enabled = not low
 	get_viewport().scaling_3d_scale = 0.7 if low else 1.0
 	for l in get_tree().get_nodes_in_group("shadow_lamps"):
 		l.shadow_enabled = not low

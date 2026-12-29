@@ -112,27 +112,6 @@ func mat(color: Color, rough := 0.8, metal := 0.0, emit := 0.0, grain := 0.0) ->
 	_mats[key] = m
 	return m
 
-## Photo-scanned surface, mapped in world space so it stays seamless across wall cells.
-func pbr(name: String, tint := Color.WHITE, scale := 0.5, rough := 1.0, metal := 0.0) -> StandardMaterial3D:
-	var key := "pbr|%s|%s|%s|%s|%s" % [name, tint.to_html(), scale, rough, metal]
-	if _mats.has(key):
-		return _mats[key]
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = load("res://assets/textures/%s_color.jpg" % name)
-	m.albedo_color = tint
-	m.normal_enabled = true
-	m.normal_texture = load("res://assets/textures/%s_normal.jpg" % name)
-	m.normal_scale = 1.2
-	m.roughness_texture = load("res://assets/textures/%s_rough.jpg" % name)
-	m.roughness = rough
-	m.metallic = metal
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.uv1_scale = Vector3.ONE * scale
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	_mats[key] = m
-	return m
-
 func box(parent: Node, size: Vector3, pos: Vector3, material: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var b := BoxMesh.new()

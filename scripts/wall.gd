@@ -14,12 +14,15 @@ var cols := 0
 var rows := 0
 var cells := PackedByteArray()
 var color := Color.WHITE
-var surface := "plaster"
+var surface := "bar"
+var _frames: Array = []
+
+const Style := preload("res://scripts/style.gd")
 var _mesh: MeshInstance3D
 var _shapes: Array[CollisionShape3D] = []
 var _dirty := false
 
-func setup(p_a: Vector2, p_b: Vector2, p_kind: String, p_color: Color, p_surface := "plaster") -> void:
+func setup(p_a: Vector2, p_b: Vector2, p_kind: String, p_color: Color, p_surface := "bar") -> void:
 	surface = p_surface
 	a = p_a
 	b = p_b
@@ -134,5 +137,31 @@ func rebuild() -> void:
 			_shapes.append(shape)
 			any = true
 	_mesh.mesh = st.commit() if any else null
-	_mesh.material_override = Fx.pbr(surface, color, 0.55 if surface == "brick" else 0.45)
+	_mesh.material_override = Style.wall(surface, global_transform.basis.z.normalized() if is_inside_tree() else transform.basis.z.normalized())
+	_update_frames()
 	changed.emit(self)
+
+## Trim around a door or window. It drops off when the wall beside it is blown away.
+func add_frame(from_u: float, to_u: float, from_y: float, to_y: float, trim: Material) -> void:
+	var half := cols * CELL * 0.5
+	var pieces := [
+		[from_u - 0.07, from_u, from_y, to_y], [to_u, to_u + 0.07, from_y, to_y], [from_u - 0.07, to_u + 0.07, to_y, to_y + 0.08]]
+	if from_y > 0.0:
+		pieces.append([from_u - 0.07, to_u + 0.07, from_y - 0.08, from_y])
+	for p in pieces:
+		var size := Vector3(p[1] - p[0], p[3] - p[2], thickness + 0.07)
+		var mi: MeshInstance3D = Fx.box(self, size, Vector3((p[0] + p[1]) * 0.5 - half, (p[2] + p[3]) * 0.5, 0), trim)
+		# The wall cells this piece is fixed to.
+		var held: Array[int] = []
+		for c in range(maxi(0, int(floor(p[0] / CELL + 0.01))), mini(cols, int(ceil(p[1] / CELL - 0.01)))):
+			for r in range(maxi(0, int(floor(p[2] / CELL + 0.01))), mini(rows, int(ceil(p[3] / CELL - 0.01)))):
+				if cells[r * cols + c] == 1:
+					held.append(r * cols + c)
+		_frames.append([mi, held])
+
+func _update_frames() -> void:
+	for f in _frames:
+		for i in f[1]:
+			if cells[i] == 0:
+				f[0].visible = false
+				break
