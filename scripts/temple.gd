@@ -85,6 +85,20 @@ void fragment() {
 }
 """
 
+# Rain that stops at the chamber roofs.
+const RAIN := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never;
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	bool under_roof = wpos.y < 3.5 && wpos.z > 9.6 && wpos.z < 20.4 && ((wpos.x > 1.5 && wpos.x < 8.5) || (wpos.x > 23.5 && wpos.x < 30.5));
+	if (under_roof) { discard; }
+	ALBEDO = vec3(0.68, 0.8, 0.95);
+	ALPHA = 0.34;
+}
+"""
+
 const Stonework := preload("res://scripts/stonework.gd")
 
 var rng := RandomNumberGenerator.new()
@@ -183,6 +197,19 @@ func _quad(size: Vector2, pos: Vector3, code: String, params := {}, yaw := 0.0) 
 	add_child(mi)
 	return mi
 
+func _soft_dot() -> GradientTexture2D:
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 32
+	t.height = 32
+	return t
+
 func _spray(pos: Vector3, box: Vector3, amount: int, size: float, color: Color, up: float, life: float, gravity := -4.0) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.amount = amount
@@ -195,15 +222,15 @@ func _spray(pos: Vector3, box: Vector3, amount: int, size: float, color: Color, 
 	p.initial_velocity_min = up * 0.4
 	p.initial_velocity_max = up
 	p.gravity = Vector3(0, gravity, 0)
-	var m := SphereMesh.new()
-	m.radius = size
-	m.height = size * 2.0
-	m.radial_segments = 6
-	m.rings = 3
+	# A soft round speck facing the camera, so spray reads as mist and not as beads.
+	var m := QuadMesh.new()
+	m.size = Vector2.ONE * size * 2.0
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	mat.albedo_color = color
+	mat.albedo_texture = _soft_dot()
 	m.material = mat
 	p.mesh = m
 	p.position = pos
@@ -220,7 +247,7 @@ func _flame(at: Vector3) -> void:
 func _waterfall(x: float, z: float, width: float, top: float, bottom := 0.0, yaw := 0.0) -> void:
 	_quad(Vector2(width, top - bottom), Vector3(x, (top + bottom) * 0.5, z), FALL, {"seed": x * 3.1}, yaw)
 	_quad(Vector2(width * 0.7, top - bottom), Vector3(x + 0.1, (top + bottom) * 0.5, z + 0.12), FALL, {"seed": x * 7.7}, yaw)
-	_spray(Vector3(x, bottom + 0.1, z + 0.4), Vector3(width * 0.45, 0.05, 0.3), 110, 0.013, Color(0.7, 0.82, 0.92, 0.3), 2.0, 0.6)
+	_spray(Vector3(x, bottom + 0.1, z + 0.4), Vector3(width * 0.45, 0.05, 0.3), 80, 0.07, Color(0.7, 0.82, 0.92, 0.16), 2.0, 0.6)
 	var sound := AudioStreamPlayer3D.new()
 	sound.stream = Fx.rain_loop()
 	sound.position = Vector3(x, bottom + 1.0, z + 0.5)
@@ -636,10 +663,8 @@ func _weather() -> void:
 	p.initial_velocity_max = 16.0
 	var drop := BoxMesh.new()
 	drop.size = Vector3(0.006, 0.34, 0.006)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.68, 0.8, 0.95, 0.38)
+	var m := ShaderMaterial.new()
+	m.shader = Style.shader(RAIN)
 	drop.material = m
 	p.mesh = drop
 	p.position = Vector3(16, 11.0, 16)
