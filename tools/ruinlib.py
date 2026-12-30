@@ -101,9 +101,10 @@ def weather(m, ground=0.0, moss=0.5, wet=1.6, seed=0):
 
 # --- stones ----------------------------------------------------------------------------------------
 
-def stone_prism(poly, zf, zb, rnd, bevel=0.06, bulge=0.014, chip=0.35, rough=0.016, col=None):
+def stone_prism(poly, zf, zb, rnd, bevel=0.06, bulge=0.014, chip=0.35, rough=0.016, col=None, detail=1, back=True):
     """A stone whose face is the 2D polygon (x, y), running from depth zb to zf (zf > zb):
-    bevelled, pillowed, chipped and rough on both faces. Returns a closed Mesh."""
+    bevelled, pillowed, chipped and rough on its faces. detail=0 is a lighter stone for far walls;
+    back=False leaves out the hidden back face. Returns a Mesh."""
     m = Mesh()
     m.colour = col or rock_col(rnd)
     (cx, cy), _ = centroid2(poly)
@@ -113,7 +114,7 @@ def stone_prism(poly, zf, zb, rnd, bevel=0.06, bulge=0.014, chip=0.35, rough=0.0
         a, b = poly[i], poly[(i + 1) % k]
         pts.append(a)
         el = math.hypot(b[0] - a[0], b[1] - a[1])
-        if el > 0.14:
+        if detail and el > 0.14:
             t = rnd.uniform(0.35, 0.65)
             mx, my = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
             ins = rnd.uniform(0.0, 0.025)
@@ -130,51 +131,49 @@ def stone_prism(poly, zf, zb, rnd, bevel=0.06, bulge=0.014, chip=0.35, rough=0.0
 
     rad = sum(math.hypot(p[0] - cx, p[1] - cy) for p in pts) / n
     bev = min(bevel, rad * 0.3)
-    depth = zf - zb
     seed = rnd.randint(0, 1 << 20)
     chips = set(rnd.sample(range(n), min(n, int(chip * n + rnd.random()))))
 
-    def ring(side):
+    def disp(p, side):
+        # Rough faces: displacement along depth, a little sideways.
+        f = fbm(p[0] * 4.0, p[1] * 4.0, side * 3.0, 3, seed)
+        g = fbm(p[0] * 11.0, p[1] * 11.0, side * 5.0, 2, seed + 3) if detail else 0.5
+        return (p[0], p[1], p[2] + side * (rough * (f - 0.5) * 2.4 + rough * 0.5 * (g - 0.5)))
+
+    rings = {}
+    for side in ((1, -1) if back else (1,)):
         z_face = zf if side > 0 else zb
         o, i_, mid = [], [], []
         for j, p in enumerate(pts):
             cut = rnd.uniform(0.03, 0.09) if j in chips else 0.0
             q = toward(p, cut * 0.8)
-            o.append((q[0], q[1], z_face - side * (bev * 0.9 + cut * 0.9)))
+            o.append(disp((q[0], q[1], z_face - side * (bev * 0.9 + cut * 0.9)), side))
             qi = toward(p, bev + cut)
-            i_.append((qi[0], qi[1], z_face - side * cut * 0.4))
-            qm = (cx + (p[0] - cx) * 0.5, cy + (p[1] - cy) * 0.5)
-            mid.append((qm[0], qm[1], z_face + side * bulge * 0.7))
-        return o, i_, mid, (cx, cy, z_face + side * bulge)
-
-    def disp(p, side):
-        # Rough faces: displacement along depth, a little sideways.
-        f = fbm(p[0] * 4.0, p[1] * 4.0, side * 3.0, 3, seed)
-        g = fbm(p[0] * 11.0, p[1] * 11.0, side * 5.0, 2, seed + 3)
-        return (p[0], p[1], p[2] + side * (rough * (f - 0.5) * 2.4 + rough * 0.5 * (g - 0.5)))
-
-    rings = {}
-    for side in (1, -1):
-        o, i_, mid, c = ring(side)
-        o = [disp(p, side) for p in o]
-        i_ = [disp(p, side) for p in i_]
-        mid = [disp(p, side) for p in mid]
-        c = disp(c, side)
-        ids = ([m.add(p) for p in o], [m.add(p) for p in i_], [m.add(p) for p in mid], m.add(c))
-        rings[side] = ids
-    for side in (1, -1):
-        O, I, M, C = rings[side]
+            i_.append(disp((qi[0], qi[1], z_face - side * cut * 0.4), side))
+            if detail:
+                qm = (cx + (p[0] - cx) * 0.5, cy + (p[1] - cy) * 0.5)
+                mid.append(disp((qm[0], qm[1], z_face + side * bulge * 0.7), side))
+        c = disp((cx, cy, z_face + side * bulge), side)
+        rings[side] = ([m.add(q) for q in o], [m.add(q) for q in i_], [m.add(q) for q in mid], m.add(c))
+    for side, (O, I, M, C) in rings.items():
         for j in range(n):
             j2 = (j + 1) % n
             if side > 0:
-                m.tri(C, M[j], M[j2])
-                m.quad(M[j], I[j], I[j2], M[j2])
+                if detail:
+                    m.tri(C, M[j], M[j2])
+                    m.quad(M[j], I[j], I[j2], M[j2])
+                else:
+                    m.tri(C, I[j], I[j2])
                 m.quad(I[j], O[j], O[j2], I[j2])
             else:
-                m.tri(C, M[j2], M[j])
-                m.quad(M[j2], I[j2], I[j], M[j])
+                if detail:
+                    m.tri(C, M[j2], M[j])
+                    m.quad(M[j2], I[j2], I[j], M[j])
+                else:
+                    m.tri(C, I[j2], I[j])
                 m.quad(I[j2], O[j2], O[j], I[j])
-    Of, Ob = rings[1][0], rings[-1][0]
+    Of = rings[1][0]
+    Ob = rings[-1][0] if back else [m.add((m.v[i][0], m.v[i][1], zb)) for i in Of]
     for j in range(n):
         j2 = (j + 1) % n
         m.quad(Of[j], Ob[j], Ob[j2], Of[j2])
@@ -289,22 +288,201 @@ def course_points(x0, x1, y0, y1, rnd, size, long=(1.1, 2.6), tall=(0.5, 0.85)):
         y += h
     return pts
 
+def opening_seeds(op, size):
+    """Seeds that shape one opening so the Voronoi edges fall on its outline: a ring of void seeds
+    just inside, dressed stones (jambs, voussoirs or a flat arch, sill) just outside, wall beyond.
+    op: dict(x0, x1, y0, spring, arch=True, ring=None)."""
+    x0, x1, y0, sp = op["x0"], op["x1"], op["y0"], op["spring"]
+    j = op.get("ring") or size * 0.75
+    w = x1 - x0
+    xc = (x0 + x1) * 0.5
+    out = []
+    n = max(1, int(round((sp - y0) / (size * 0.7))))
+    for i in range(n):
+        y = y0 + (sp - y0) * (i + 0.5) / n
+        for side, x in ((-1, x0), (1, x1)):
+            out += [(x - side * j * 0.5, y, "void"), (x + side * j * 0.5, y, "dressed"), (x + side * j * 1.5, y, "wall")]
+    if y0 > 0.05:
+        n = max(1, int(round((w + 2 * j) / (size * 0.9))))
+        for i in range(n):
+            x = x0 - j + (w + 2 * j) * (i + 0.5) / n
+            out += [(x, y0 + j * 0.5, "void"), (x, y0 - j * 0.5, "dressed"), (x, y0 - j * 1.5, "wall")]
+    if op.get("arch", True):
+        r = w * 0.5
+        nv = max(3, int(round(math.pi * (r + j * 0.5) / (size * 0.62)))) | 1
+        for k in range(nv):
+            a = math.pi * (k + 0.5) / nv
+            for rad, kind in ((r - j * 0.5, "void"), (r + j * 0.5, "dressed"), (r + j * 1.5, "wall")):
+                out.append((xc + math.cos(a) * rad, sp + math.sin(a) * rad, kind))
+        top = sp + r
+    else:
+        n = max(3, int(round((w + 2 * j) / (size * 0.55))))
+        for i in range(n):
+            x = x0 - j + (w + 2 * j) * (i + 0.5) / n
+            out += [(x, sp - j * 0.5, "void"), (x, sp + j * 0.5, "dressed"), (x, sp + j * 1.5, "wall")]
+        top = sp
+    # Fill the inside with void seeds so no wall stone grows into the opening.
+    step = size * 0.6
+    y = y0 + j
+    while y < top - j * 0.8:
+        x = x0 + j
+        while x < x1 - j * 0.8:
+            inside = y <= sp or math.hypot(x - xc, y - sp) < w * 0.5 - j * 0.8
+            if inside:
+                out.append((x, y, "void"))
+            x += step
+        y += step
+    return out
+
+def _bite(poly, cx, cy, radius, step=0.04):
+    """A stone polygon with the part inside a circle cut away (the stone beside an arch)."""
+    pts = []
+    k = len(poly)
+    for i in range(k):
+        a, b = poly[i], poly[(i + 1) % k]
+        n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / step))
+        for j in range(n):
+            t = j / n
+            x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+            d = math.hypot(x - cx, y - cy)
+            if d < radius:
+                x, y = cx + (x - cx) / max(d, 1e-6) * radius, cy + (y - cy) / max(d, 1e-6) * radius
+            if not pts or math.hypot(x - pts[-1][0], y - pts[-1][1]) > 0.02:
+                pts.append((x, y))
+    return pts
+
+def ashlar_cells(length_, height, rnd, openings=(), course=(0.3, 0.52), long=(0.45, 1.25), joint=0.016, jitter=0.012):
+    """Coursed masonry: each course its own height, stones of mixed length with staggered joints, now
+    and then a tall bond stone through two courses. Openings get jambs, voussoirs or a lintel.
+    Returns [(polygon inset by the joint, kind, core polygon)], kind is "wall" or "dressed"."""
+    need = {0.0}
+    for o in openings:
+        need.add(round(o["y0"], 3))
+        need.add(round(o["spring"], 3))
+        if not o.get("arch", True):
+            need.add(round(o["spring"] + o.get("lintel", 0.4), 3))
+    need = sorted(v for v in need if 0.0 <= v < height + 0.5) + [height + 0.6]
+    lines = [0.0]
+    for a, b in zip(need, need[1:]):
+        if b - a < 0.08:
+            continue
+        n = max(1, int(round((b - a) / rnd.uniform(*course))))
+        ws = [rnd.uniform(0.75, 1.25) for _ in range(n)]
+        y = a
+        for w in ws[:-1]:
+            y += (b - a) * w / sum(ws)
+            lines.append(y)
+        lines.append(b)
+    rows = list(zip(lines, lines[1:]))
+    out = []
+
+    def add_stone(x0, x1, y0, y1, kind="wall"):
+        core = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        h = joint * 0.5
+        poly = [(x0 + h + rnd.uniform(-jitter, jitter), y0 + h + rnd.uniform(-jitter, jitter) * 0.5),
+                (x1 - h + rnd.uniform(-jitter, jitter), y0 + h + rnd.uniform(-jitter, jitter) * 0.5),
+                (x1 - h + rnd.uniform(-jitter, jitter), y1 - h + rnd.uniform(-jitter, jitter) * 0.5),
+                (x0 + h + rnd.uniform(-jitter, jitter), y1 - h + rnd.uniform(-jitter, jitter) * 0.5)]
+        for o in openings:
+            if not o.get("arch", True):
+                continue
+            xc, r = (o["x0"] + o["x1"]) * 0.5, (o["x1"] - o["x0"]) * 0.5
+            ring = o.get("ring") or 0.5
+            R = r + ring + joint
+            if y1 <= o["spring"] + 0.005 or x1 < xc - R or x0 > xc + R or y0 > o["spring"] + R:
+                continue
+            if all(math.hypot(px - xc, py - o["spring"]) < R for px, py in core):
+                return
+            area = (x1 - x0) * (y1 - y0)
+            poly = _bite(poly, xc, o["spring"], R)
+            core = _bite(core, xc, o["spring"], R - joint)
+            if len(poly) < 3 or abs(centroid2(poly)[1]) < area * 0.35:
+                return
+        out.append((poly, kind, core))
+
+    taken = {}
+    for ri, (y0, y1) in enumerate(rows):
+        spans = [(0.0, length_)]
+        cuts = list(taken.get(ri, []))
+        for o in openings:
+            arch = o.get("arch", True)
+            if y0 < o["spring"] - 0.005 and y1 > o["y0"] + 0.005:
+                cuts.append((o["x0"], o["x1"]))
+            if not arch and y0 < o["spring"] + o.get("lintel", 0.4) - 0.005 and y1 > o["spring"] + 0.005:
+                cuts.append((o["x0"] - 0.3, o["x1"] + 0.3))
+        for a, b in cuts:
+            nxt = []
+            for s0, s1 in spans:
+                if b <= s0 or a >= s1:
+                    nxt.append((s0, s1))
+                    continue
+                if a - s0 > 0.06:
+                    nxt.append((s0, a))
+                if s1 - b > 0.06:
+                    nxt.append((b, s1))
+            spans = nxt
+        for s0, s1 in spans:
+            x = s0
+            first = True
+            while x < s1 - 0.05:
+                ln = rnd.uniform(*long) * (1.5 if rnd.random() < 0.08 else 1.0)
+                if first:
+                    ln *= rnd.uniform(0.3, 1.0)
+                    first = False
+                if s1 - (x + ln) < 0.28:
+                    ln = s1 - x
+                top = y1
+                if ri + 1 < len(rows) and ln < 0.8 and rnd.random() < 0.06 and not any(a < x + ln and b > x for a, b in taken.get(ri + 1, [])):
+                    top = rows[ri + 1][1]
+                    taken.setdefault(ri + 1, []).append((x, x + ln))
+                add_stone(x, x + ln, y0, top)
+                x += ln
+    for o in openings:
+        if o.get("arch", True):
+            xc, r = (o["x0"] + o["x1"]) * 0.5, (o["x1"] - o["x0"]) * 0.5
+            ring = o.get("ring") or 0.5
+            n = int(round(math.pi * (r + ring * 0.5) / 0.42)) | 1
+            for k in range(n):
+                a0, a1 = math.pi * k / n, math.pi * (k + 1) / n
+                extra = 1.15 if k == n // 2 else rnd.uniform(0.94, 1.04)
+                g = joint * 0.5 / (r + ring * 0.5)
+                out.append((voussoir_poly(xc, o["spring"], r, r + ring * extra, a0 + g, a1 - g), "dressed", voussoir_poly(xc, o["spring"], r, r + ring * extra, a0, a1)))
+        else:
+            lt = o.get("lintel", 0.4)
+            x0, x1 = o["x0"] - 0.3, o["x1"] + 0.3
+            h = joint * 0.5
+            out.append(([(x0 + h, o["spring"] + h), (x1 - h, o["spring"] + h), (x1 - h, o["spring"] + lt - h), (x0 + h, o["spring"] + lt - h)], "dressed",
+                        [(x0, o["spring"]), (x1, o["spring"]), (x1, o["spring"] + lt), (x0, o["spring"] + lt)]))
+    return out
+
 def ruin_wall(length_, height, thick, rnd, top, size=0.42, loose=0.35, joint=0.018, lean=0.0, bow=0.0,
-              rubble=1.0, col=(0.86, 0.88, 0.86), cols=0.5, holes=(), skin=None):
-    """A ruined stone wall along +x from 0 to length_, centred on z = 0, faces +z and -z.
+              rubble=1.0, col=(0.86, 0.88, 0.86), cols=0.5, openings=(), detail=1, back=True, core=True,
+              rubble_side=0, pattern="ashlar", course=(0.3, 0.52), long=(0.45, 1.25)):
+    """A ruined stone wall along +x from 0 to length_, centred on z = 0, front facing +z.
     top: [(x, y), ...] the broken top line (stones whose middle is above it are gone).
-    holes: [(x0, x1, y0, y1)] openings. skin: depth of separate face stones (thick walls) or None.
+    openings: doors and windows, see opening_seeds. back=False drops the back faces (walls seen from
+    one side only). rubble_side: 0 both feet, 1 front only, -1 back only.
     Returns (mesh, collision boxes [(cx, cy, cz, sx, sy, sz)], planting spots on the broken top)."""
     m = Mesh()
-    pts = course_points(-0.2, length_ + 0.2, 0.0, height + 0.5, rnd, size)
-    cells = voronoi(pts, 0.0, 0.0, length_, height + 0.6, size * 4.5)
+    ashlar = pattern == "ashlar"
+    if ashlar:
+        cells = ashlar_cells(length_, height, rnd, openings, course, long, joint=joint)
+    else:
+        extra = []
+        for op in openings:
+            extra += opening_seeds(op, size)
+        pts = [(x, y, "wall") for x, y in course_points(-0.2, length_ + 0.2, 0.0, height + 0.5, rnd, size)]
+        if extra:
+            pts = [p for p in pts if all((p[0] - e[0]) ** 2 + (p[1] - e[1]) ** 2 > (size * 0.6) ** 2 for e in extra)] + extra
+        vor = voronoi([(p[0], p[1]) for p in pts], 0.0, 0.0, length_, height + 0.6, size * 4.5)
+        cells = [(poly, pt[2], poly) for poly, pt in zip(vor, pts) if pt[2] != "void"]
     seed = rnd.randint(0, 9999)
 
     def top_at(x):
         return interp(top, x) + 0.35 * size * (fbm(x * 0.9, 0, 0, 2, seed) - 0.5) * 2
 
     kept = []
-    for poly in cells:
+    for poly, kind, core_poly in cells:
         if len(poly) < 3:
             continue
         (cx, cy), area = centroid2(poly)
@@ -313,53 +491,57 @@ def ruin_wall(length_, height, thick, rnd, top, size=0.42, loose=0.35, joint=0.0
         t = top_at(cx)
         if cy > t:
             continue
-        if any(h[0] < cx < h[1] and h[2] < cy < h[3] for h in holes):
-            continue
         band = (t - cy) / size
-        if band < 0.9 and rnd.random() < 0.3:
+        if band < 0.6 and rnd.random() < 0.22:
             continue
-        kept.append((poly, cx, cy, band))
-    for poly, cx, cy, band in kept:
-        shrunk = []
-        for p in poly:
-            dx, dy = p[0] - cx, p[1] - cy
-            dl = math.hypot(dx, dy) or 1.0
-            s = max(0.3, 1 - joint / dl)
-            shrunk.append((cx + dx * s, cy + dy * s))
-        c = rock_col(rnd, col)
-        stones = []
-        if skin:
-            for side in (1, -1):
-                d = skin * rnd.uniform(0.85, 1.15)
-                zf = thick * 0.5 + rnd.uniform(-0.02, 0.035)
-                st = stone_prism(shrunk, zf, zf - d, rnd, col=rock_col(rnd, col))
-                if side < 0:
-                    st = st.transformed(lambda p: (p[0], p[1], -p[2])).flip()
-                stones.append(st)
+        # Built walls: here and there a stone has dropped out of the face.
+        if ashlar and band > 2.0 and cy > 0.6 and kind == "wall" and rnd.random() < 0.02:
+            continue
+        kept.append((poly, cx, cy, band, kind == "dressed", core_poly))
+    for poly, cx, cy, band, dressed, core_poly in kept:
+        if ashlar:
+            shrunk = poly
+        else:
+            shrunk = []
+            for p in poly:
+                dx, dy = p[0] - cx, p[1] - cy
+                dl = math.hypot(dx, dy) or 1.0
+                s = max(0.3, 1 - joint / dl)
+                shrunk.append((cx + dx * s, cy + dy * s))
+        if ashlar and not dressed:
+            # A flat built face: stones nearly flush, a few with the face spalled back.
+            spalled = rnd.random() < 0.04
+            c = rock_col(rnd, col)
+            if spalled:
+                c = (c[0] * 0.7, c[1] * 0.7, c[2] * 0.68)
+            st = stone_prism(shrunk, thick * 0.5 + rnd.uniform(-0.006, 0.012) - (0.06 if spalled else 0.0), -thick * 0.5 - rnd.uniform(-0.006, 0.012), rnd,
+                             bevel=0.04, bulge=0.006, rough=0.008 if not spalled else 0.02, chip=0.3, col=c, detail=detail, back=back)
+        elif dressed:
+            c = rock_col(rnd, (col[0] * 1.06, col[1] * 1.06, col[2] * 1.04))
+            st = stone_prism(shrunk, thick * 0.5 + 0.03 + rnd.uniform(0, 0.015), -thick * 0.5 - 0.02, rnd, bevel=0.035, rough=0.009, chip=0.25, col=c, detail=detail, back=back)
         else:
             out_f = rnd.uniform(-0.02, 0.035) - (0.08 if rnd.random() < 0.06 else 0.0)
             out_b = rnd.uniform(-0.02, 0.035)
-            stones.append(stone_prism(shrunk, thick * 0.5 + out_f, -thick * 0.5 - out_b, rnd, col=c))
+            st = stone_prism(shrunk, thick * 0.5 + out_f, -thick * 0.5 - out_b, rnd, col=rock_col(rnd, col), detail=detail, back=back)
         # Stones near the broken top have shifted and tilted.
         if band < 1.6:
             k = loose * (1.6 - band) / 1.6
             ax, ay, az = rnd.uniform(-0.08, 0.08) * k, rnd.uniform(-0.14, 0.14) * k, rnd.uniform(-0.1, 0.1) * k
             off = (rnd.uniform(-0.05, 0.05) * k, 0.0, rnd.uniform(-0.12, 0.12) * k)
-            stones = [s.transformed(lambda p, ax=ax, ay=ay, az=az, off=off: add(add(rot_y(rot_z(rot_x(sub(p, (cx, cy, 0)), ax), az), ay), (cx, cy, 0)), off)) for s in stones]
-        for s in stones:
-            m.merge(s)
-        # Dark core behind the joints.
-        core = Mesh()
-        core.colour = (0.08, 0.08, 0.075)
-        cid = core.add((cx, cy, 0.0))
-        ring = [core.add((p[0], p[1], 0.0)) for p in poly]
-        for i in range(len(ring)):
-            core.tri(cid, ring[i], ring[(i + 1) % len(ring)])
-            core.tri(cid, ring[(i + 1) % len(ring)], ring[i])
-        if skin:
-            # Rubble fill between the face stones, seen from above where the wall has broken.
-            pass
-        m.merge(core)
+            st = st.transformed(lambda p, ax=ax, ay=ay, az=az, off=off: add(add(rot_y(rot_z(rot_x(sub(p, (cx, cy, 0)), ax), az), ay), (cx, cy, 0)), off))
+        m.merge(st)
+        if core:
+            # Dark core behind the joints.
+            cm = Mesh()
+            cm.colour = (0.08, 0.08, 0.075)
+            (ccx, ccy), _ = centroid2(core_poly)
+            cid = cm.add((ccx, ccy, 0.0))
+            ring = [cm.add((p[0], p[1], 0.0)) for p in core_poly]
+            for i in range(len(ring)):
+                cm.tri(cid, ring[i], ring[(i + 1) % len(ring)])
+                if back:
+                    cm.tri(cid, ring[(i + 1) % len(ring)], ring[i])
+            m.merge(cm)
     # Lean and bow the whole wall a little.
     if lean or bow:
         m = m.transformed(lambda p: (p[0], p[1], p[2] + lean * p[1] + bow * math.sin(math.pi * p[0] / length_) * min(1.0, p[1] / 2.0)))
@@ -368,28 +550,56 @@ def ruin_wall(length_, height, thick, rnd, top, size=0.42, loose=0.35, joint=0.0
     for i in range(int(length_ / 0.1) + 1):
         x = i * 0.1
         best = 0.0
-        for poly, cx, cy, band in kept:
+        for poly, cx, cy, band, _, _ in kept:
             if min(p[0] for p in poly) <= x <= max(p[0] for p in poly):
                 best = max(best, max(p[1] for p in poly) if band > 0.4 else cy)
         heights.append(best)
     boxes = []
     strips = max(1, int(round(length_ / 0.5)))
-    for s in range(strips):
-        a, b = length_ * s / strips, length_ * (s + 1) / strips
-        hs = [heights[i] for i in range(len(heights)) if a <= i * 0.1 <= b]
+    for s_ in range(strips):
+        a_, b_ = length_ * s_ / strips, length_ * (s_ + 1) / strips
+        hs = [heights[i] for i in range(len(heights)) if a_ <= i * 0.1 <= b_]
         h = sorted(hs)[len(hs) // 2] if hs else 0.0
         if h > 0.15:
-            boxes.append(((a + b) * 0.5, h * 0.5, 0.0, b - a, h, thick + 0.06))
+            boxes.append(((a_ + b_) * 0.5, h * 0.5, 0.0, b_ - a_, h, thick + 0.06))
     tops = []
-    for poly, cx, cy, band in kept:
+    for poly, cx, cy, band, _, _ in kept:
         if band < 0.7 and rnd.random() < 0.7:
             tops.append((cx, max(p[1] for p in poly) - 0.03, rnd.uniform(-thick * 0.3, thick * 0.3)))
     if rubble:
-        m.merge(rubble_strip(length_, thick, rnd, top_at, size, rubble, col))
+        if ashlar:
+            m.merge(fallen_blocks(length_, thick, rnd, top_at, rubble, col, rubble_side, course, long))
+        else:
+            m.merge(rubble_strip(length_, thick, rnd, top_at, size, rubble, col, rubble_side))
     return weather(m, 0.0, cols, seed=seed), boxes, tops
 
-def rubble_strip(length_, thick, rnd, top_at, size, amount, col):
-    """Fallen stones and grit along both feet of a wall, heaped where the wall came down."""
+def fallen_blocks(length_, thick, rnd, top_at, amount, col, only=0, course=(0.3, 0.52), long=(0.45, 1.25)):
+    """Cut blocks that came off a built wall: lying or propped at its foot where it broke, with a few chips."""
+    m = Mesh()
+    full = max(top_at(x * 0.25) for x in range(int(length_ * 4) + 1))
+    n = int(length_ * 2.2 * amount)
+    for _ in range(n):
+        x = rnd.uniform(0.0, length_)
+        lost = max(0.0, full - top_at(x)) / max(1.0, full)
+        if rnd.random() > 0.15 + 0.85 * lost:
+            continue
+        side = only or rnd.choice((-1, 1))
+        z = side * (thick * 0.5 + 0.28 + abs(rnd.gauss(0, 0.45)))
+        ln, h, d = rnd.uniform(*long) * 0.85, rnd.uniform(*course), thick * rnd.uniform(0.5, 0.9)
+        rect = [(-ln * 0.5, -h * 0.5), (ln * 0.5, -h * 0.5), (ln * 0.5, h * 0.5), (-ln * 0.5, h * 0.5)]
+        st = stone_prism(rect, d * 0.5, -d * 0.5, rnd, bevel=0.045, bulge=0.006, rough=0.012, chip=0.6, col=rock_col(rnd, col))
+        yaw, tx, tz = rnd.uniform(0, 6.3), rnd.uniform(-0.25, 0.25), rnd.uniform(-0.15, 0.15)
+        m.merge(st, lambda p, yaw=yaw, tx=tx, tz=tz, x=x, z=z, h=h: add(rot_y(rot_z(rot_x(p, tx), tz), yaw), (x, h * 0.45, z)))
+    for _ in range(int(length_ * 3 * amount)):
+        x = rnd.uniform(0.0, length_)
+        s = rnd.uniform(0.06, 0.16)
+        c = chunk(s * 1.4, s * 0.6, s, rnd, cuts=5, col=rock_col(rnd, col))
+        z = (only or rnd.choice((-1, 1))) * (thick * 0.5 + rnd.uniform(0.05, 0.9))
+        m.merge(c, lambda p, x=x, z=z, a=rnd.uniform(0, 6.3), s=s: add(rot_y(p, a), (x, s * 0.2, z)))
+    return m
+
+def rubble_strip(length_, thick, rnd, top_at, size, amount, col, only=0):
+    """Fallen stones and grit along the feet of a wall, heaped where the wall came down."""
     m = Mesh()
     n = int(length_ * 5 * amount)
     for _ in range(n):
@@ -397,7 +607,7 @@ def rubble_strip(length_, thick, rnd, top_at, size, amount, col):
         lost = max(0.0, 3.0 - top_at(min(max(x, 0), length_))) / 3.0
         if rnd.random() > 0.35 + 0.65 * lost:
             continue
-        side = rnd.choice((-1, 1))
+        side = only or rnd.choice((-1, 1))
         z = side * (thick * 0.5 + abs(rnd.gauss(0, 0.35)) + 0.05)
         s = size * rnd.uniform(0.18, 0.75) * (0.6 + 0.6 * lost)
         c = chunk(s * rnd.uniform(0.8, 1.6), s * rnd.uniform(0.4, 0.8), s * rnd.uniform(0.7, 1.3), rnd, cuts=rnd.randint(4, 8), col=rock_col(rnd, col))
@@ -520,3 +730,85 @@ def rubble_heap(rnd, radius=1.2, height=0.5, count=40, col=(0.86, 0.88, 0.86), b
         y = hh * rnd.uniform(0.5, 1.0) + s * 0.1
         m.merge(c, lambda p, a=a, d=d, y=y, t=(rnd.uniform(-0.5, 0.5), rnd.uniform(-0.5, 0.5), rnd.uniform(0, 6.3)): add(rot_y(rot_z(rot_x(p, t[0]), t[1]), t[2]), (math.cos(a) * d, y, math.sin(a) * d)))
     return weather(m, 0.0, 0.7)
+
+# --- big pieces: towers, vaults, cornices ----------------------------------------------------------------
+
+def bend(m, radius):
+    """Wrap a wall built along +x (front +z) round a vertical cylinder: x becomes the angle."""
+    def xf(p):
+        a = p[0] / radius
+        r = radius + p[2]
+        return (r * math.sin(a), p[1], r * math.cos(a))
+    return m.transformed(xf)
+
+def ruin_tower(radius, height, thick, rnd, top, size=0.6, openings=(), detail=0, arc=1.0):
+    """A round tower (or part of one): a ruin_wall wrapped round a cylinder, outside facing out.
+    top and openings are given along the circumference, from 0 to 2*pi*radius*arc."""
+    circ = 2 * math.pi * radius * arc
+    m, boxes, tops = ruin_wall(circ, height, thick, rnd, top, size=size, openings=openings, detail=detail, back=False, rubble=0.6, rubble_side=1)
+    m = bend(m, radius)
+    tops = [(math.sin(t[0] / radius) * (radius + t[2]), t[1], math.cos(t[0] / radius) * (radius + t[2])) for t in tops]
+    return m, tops
+
+def voussoir_poly(cx, cy, r0, r1, a0, a1, seg=3):
+    pts = [(cx + math.cos(a0 + (a1 - a0) * i / seg) * r1, cy + math.sin(a0 + (a1 - a0) * i / seg) * r1) for i in range(seg + 1)]
+    pts += [(cx + math.cos(a1 - (a1 - a0) * i / seg) * r0, cy + math.sin(a1 - (a1 - a0) * i / seg) * r0) for i in range(seg + 1)]
+    return list(reversed(pts))
+
+def vault(cx, spring, r, z0, z1, ring, rnd, size=0.45, lost=(), detail=1, col=(0.86, 0.88, 0.86)):
+    """A barrel vault of voussoir rings from z0 to z1, alternate rings offset by half a stone.
+    lost: [(a0, a1)] angle ranges (0 at the right spring, pi at the left) where stones have fallen."""
+    m = Mesh()
+    n = int(round(math.pi * (r + ring * 0.5) / (size * 0.62))) | 1
+    z = z0
+    row = 0
+    while z < z1 - 0.05:
+        ln = min(rnd.uniform(0.45, 0.75), z1 - z)
+        if z1 - (z + ln) < 0.25:
+            ln = z1 - z
+        off = 0.5 if row % 2 else 0.0
+        edges = sorted(set([0.0, math.pi] + [math.pi * (k + off) / n for k in range(n + 1) if 0 < math.pi * (k + off) / n < math.pi]))
+        for a0, a1 in zip(edges, edges[1:]):
+            mid = (a0 + a1) * 0.5
+            if any(l0 < mid < l1 for l0, l1 in lost):
+                continue
+            poly = voussoir_poly(cx, spring, r, r + ring * rnd.uniform(0.92, 1.08), a0 + 0.008, a1 - 0.008)
+            st = stone_prism(poly, z + ln - 0.01, z + 0.01, rnd, bevel=0.03, rough=0.01, chip=0.3, col=rock_col(rnd, col), detail=detail)
+            m.merge(st)
+        z += ln
+        row += 1
+    return m
+
+def ruin_cornice(length_, rnd, scale=1.0, gaps=(), keep=0.8, col=(0.8, 0.82, 0.8)):
+    """A moulded cornice along +x projecting towards +z from z = 0, bottom at y = 0: worn,
+    broken into stones, some missing, their noses spalled."""
+    from meshlib import sweep_x
+    s = scale
+    prof = [(0.0, 0.0), (0.06 * s, 0.0), (0.06 * s, 0.06 * s), (0.12 * s, 0.1 * s), (0.2 * s, 0.2 * s), (0.28 * s, 0.26 * s),
+            (0.36 * s, 0.28 * s), (0.36 * s, 0.46 * s), (0.30 * s, 0.50 * s), (0.0, 0.52 * s)]
+    outline = list(reversed([(-0.3, 0.0)] + [(z, y) for z, y in prof] + [(-0.3, 0.52 * s)]))
+    m = Mesh()
+    x = 0.0
+    while x < length_ - 0.05:
+        ln = min(rnd.uniform(0.7, 1.5), length_ - x)
+        if rnd.random() > keep or any(a < x + ln * 0.5 < b for a, b in gaps):
+            x += ln
+            continue
+        seed = rnd.randint(0, 9999)
+        seg = sweep_x(outline, x + 0.012, x + ln - 0.012, seg=max(2, int(ln / 0.12)), wear=0.04, seed=seed)
+        # Spall the nose: knock back the projecting edge in patches.
+        out = []
+        for p in seg.v:
+            if p[2] > 0.05:
+                f = fbm(p[0] * 2.2, p[1] * 3, 0, 2, seed)
+                k = max(0.0, f - 0.45) * 1.6
+                out.append((p[0], p[1] + (0.0 if p[1] < 0.25 * s else -k * 0.12 * s), p[2] * (1 - k * 0.8)))
+            else:
+                out.append(p)
+        seg.v = out
+        tilt = rnd.uniform(-0.02, 0.02)
+        seg = seg.transformed(lambda p, tilt=tilt, x=x, ln=ln: (p[0], p[1] + (p[0] - x - ln * 0.5) * tilt, p[2]))
+        seg.paint(rock_col(rnd, col))
+        m.merge(seg)
+        x += ln
+    return m

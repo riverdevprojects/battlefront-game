@@ -101,7 +101,7 @@ void fragment() {
 
 const Stonework := preload("res://scripts/stonework.gd")
 const RuinShapes := preload("res://scripts/ruin_shapes.gd")
-const RUIN_TINT := Color(0.6, 0.62, 0.64)
+const RUIN_TINT := Color(0.6, 0.56, 0.5)  # dark, mossy, warm grey
 
 var rng := RandomNumberGenerator.new()
 var stonework: RefCounted
@@ -583,9 +583,10 @@ func _greenery() -> void:
 		var t: Vector3 = _tops[i]
 		top_moss.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(0.4, 0.7), 1.0, rng.randf_range(0.4, 0.7))), t))
 		if i % 2 == 0:
-			top_grass.append(_xf(t, rng.randf() * TAU, rng.randf_range(0.5, 1.0)))
-		if i % 5 == 1:
-			top_fern.append(_xf(t, rng.randf() * TAU, rng.randf_range(0.5, 0.8)))
+			top_grass.append(_xf(t, rng.randf() * TAU, rng.randf_range(0.35, 0.6)))
+	# Small ferns at the feet of the gate walls, clear of the way through.
+	for p in [Vector3(9.0, 0, 26.35), Vector3(10.6, 0, 26.4), Vector3(12.1, 0, 26.35), Vector3(9.6, 0, 27.7), Vector3(11.3, 0, 27.75), Vector3(22.6, 0, 25.8), Vector3(20.2, 0, 27.1)]:
+		top_fern.append(_xf(p, rng.randf() * TAU, rng.randf_range(0.4, 0.55)))
 	moss.append_array(top_moss)
 	_plants("leaf_moss", moss)
 	_plants("leaf_fern_b", top_fern)
@@ -600,7 +601,7 @@ func _greenery() -> void:
 	tufts.append_array(top_grass)
 	_plants("leaf_grass", tufts)
 	var ferns: Array = []
-	for p in [Vector3(1.6, 0, 5.0), Vector3(30.3, 0, 4.6), Vector3(1.5, 0, 29.0), Vector3(30.4, 0, 30.0), Vector3(3.4, 0, 5.4), Vector3(23.0, 0, 30.6), Vector3(9.3, 0, 28.2), Vector3(1.4, 0, 9.0),
+	for p in [Vector3(1.6, 0, 5.0), Vector3(30.3, 0, 4.6), Vector3(1.5, 0, 29.0), Vector3(30.4, 0, 30.0), Vector3(3.4, 0, 5.4), Vector3(23.0, 0, 30.6), Vector3(1.4, 0, 9.0),
 			Vector3(1.2, 0, 21.5), Vector3(30.8, 0, 21.0), Vector3(30.9, 0, 26.0), Vector3(4.2, 0, 4.6), Vector3(27.8, 0, 4.6), Vector3(12.6, 0, 4.9), Vector3(19.4, 0, 5.0)]:
 		ferns.append(_xf(p, rng.randf() * TAU, rng.randf_range(0.9, 1.4)))
 	_plants("leaf_fern_a", ferns, Color.WHITE, true)
@@ -608,7 +609,7 @@ func _greenery() -> void:
 	for i in 30:
 		small.append(_xf(Vector3(rng.randf_range(0.8, 31.2), 0.0, rng.randf_range(4.5, 31.2)) * Vector3(1, 0, 1) + Vector3(0, 0.02, 0), rng.randf() * TAU, rng.randf_range(0.7, 1.2)))
 		var s: Transform3D = small[small.size() - 1]
-		if absf(s.origin.x - 16.0) < 8.0 and s.origin.z < 27.0:
+		if absf(s.origin.x - 16.0) < 8.5:
 			s.origin.x = 1.2 if i % 2 else 30.8
 			small[small.size() - 1] = s
 	_plants("leaf_fern_b", small)
