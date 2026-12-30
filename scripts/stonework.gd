@@ -33,7 +33,7 @@ func meshes(file: String) -> Dictionary:
 ## Material for a node, chosen by the start of its name. Vertex colours carry the per-stone variation.
 func material(node_name: String, tint := Color.WHITE) -> Material:
 	var kind := node_name.get_slice("_", 0)
-	var key := "%s|%s" % [kind, tint.to_html()]
+	var key := "%s|%s" % [kind, str(tint)] # preserve overbright foliage tints
 	if _mats.has(key):
 		return _mats[key]
 	if kind == "ashlar":
@@ -72,7 +72,7 @@ func material(node_name: String, tint := Color.WHITE) -> Material:
 			m = StandardMaterial3D.new()
 			m.vertex_color_use_as_albedo = true
 			m.albedo_color = tint
-			m.roughness = 0.42 if kind == "leaf" else 0.85
+			m.roughness = 0.77 if kind == "leaf" else 0.85
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
 			if kind == "leaf":
 				# Mottle the flat vertex colour so leaves don't read as paper cut-outs.

@@ -6,7 +6,6 @@ const STONE_DARK := Color(0.30, 0.33, 0.36)
 const STONE_MID := Color(0.46, 0.49, 0.50)
 const MOSS := Color(0.10, 0.20, 0.12)
 const EMBER := Color(1.0, 0.55, 0.18)
-const BANNER := Color(0.42, 0.04, 0.05)
 
 const WATER := """
 shader_type spatial;
@@ -33,6 +32,7 @@ void fragment() {
 		float r = length(d);
 		slope += normalize(d + 0.0001) * sin((r - phase * 0.5) * 55.0) * smoothstep(0.08, 0.0, abs(r - phase * 0.5)) * (1.0 - phase) * rings * 0.7;
 	}
+	slope += vec2(noise(p * vec2(6.0,22.0) + TIME)-.5, noise(p*vec2(4.0,14.0)-TIME)-.5)*.19;
 	float alpha = 0.66;
 	vec3 col = vec3(0.012, 0.03, 0.04);
 	if (flood > 0.5) {
@@ -46,6 +46,8 @@ void fragment() {
 		foam += smoothstep(0.12, 0.03, depth) * smoothstep(0.55, 0.8, noise(p * 6.0 - TIME * 0.5)) * 0.5;
 		col = mix(vec3(0.03, 0.05, 0.05), vec3(0.008, 0.022, 0.03), smoothstep(0.1, 1.2, through));
 		alpha = clamp(0.18 + through * 0.55, 0.18, 0.9);
+		float pool = distance(p,vec2(9.8,5.0));
+		foam += (1.0-smoothstep(.23,2.65,pool))*smoothstep(.34,.76,noise(p*7.4+TIME*1.75));
 		col = mix(col, vec3(0.62, 0.68, 0.7), clamp(foam, 0.0, 1.0) * 0.8);
 		alpha = max(alpha, clamp(foam, 0.0, 1.0) * 0.85);
 		slope *= 1.0 - clamp(foam, 0.0, 1.0);
@@ -55,31 +57,23 @@ void fragment() {
 	}
 	ALBEDO = col;
 	ALPHA = alpha;
-	ROUGHNESS = 0.03;
+	// Cold spill reflected in broken streaks beneath the cataract.
+	vec2 r = p + slope*vec2(4.1,1.8);
+	float scatter = exp(-abs(r.x - (9.8 + (r.y-5.0)*.16))*.87)*exp(-abs(r.y-5.)*.135);
+	EMISSION = vec3(.26,.43,.71)*scatter*(.28+smoothstep(-.1,.14,slope.y));
+	// Fragmented lantern glints in the ripples, projected back towards the eye.
+	vec2 eye = CAMERA_POSITION_WORLD.xz;
+	vec2 ray = normalize(p-eye+vec2(.0001));
+	float streaks = 0.0;
+	for (int i = 0; i < 3; i++) {
+		vec2 lamp = vec2(13.1 + float(i)*2.9,5.39);
+		float offset = abs(dot(lamp-r,vec2(-ray.y,ray.x)));
+		streaks += exp(-offset*2.6)*exp(-length(p-lamp)*.18);
+	}
+	EMISSION += vec3(1.,.38,.11)*streaks*smoothstep(-.018,.167,slope.y);
+	ROUGHNESS = 0.09;
 	METALLIC = 0.55;
 	NORMAL_MAP = vec3(slope * 0.5 + 0.5, 1.0);
-}
-"""
-
-const FALL := """
-shader_type spatial;
-render_mode unshaded, blend_mix, cull_disabled, depth_draw_never;
-uniform float seed = 0.0;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
-void fragment() {
-	float a = noise(vec2(UV.x * 11.0 + seed, UV.y * 2.0 - TIME * 2.4));
-	float b = noise(vec2(UV.x * 27.0 - seed, UV.y * 5.0 - TIME * 4.0));
-	float streak = smoothstep(0.35, 0.95, a * 0.65 + b * 0.45);
-	float wobble = (noise(vec2(UV.y * 9.0 - TIME * 4.0, seed)) - 0.5) * 0.3;
-	float x = UV.x + wobble * UV.y;
-	float edge = smoothstep(0.0, 0.34, x) * smoothstep(1.0, 0.66, x);
-	float gaps = smoothstep(0.2, 0.55, noise(vec2(UV.x * 9.0 + seed, UV.y * 2.0 - TIME * 2.0)));
-	ALBEDO = mix(vec3(0.12, 0.22, 0.30), vec3(0.45, 0.58, 0.68), streak);
-	ALPHA = edge * gaps * (0.38 + 0.34 * streak) * smoothstep(0.0, 0.08, UV.y) * smoothstep(1.0, 0.85, UV.y);
 }
 """
 
@@ -118,7 +112,7 @@ void fragment() {
 	bool under_roof = wpos.y < 3.5 && wpos.z > 9.6 && wpos.z < 20.4 && ((wpos.x > 1.5 && wpos.x < 8.5) || (wpos.x > 23.5 && wpos.x < 30.5));
 	if (under_roof) { discard; }
 	ALBEDO = vec3(0.68, 0.8, 0.95);
-	ALPHA = 0.34;
+	ALPHA = 0.15 * smoothstep(2.0, 5.0, -VERTEX.z);
 }
 """
 
@@ -284,17 +278,36 @@ func _flame(at: Vector3) -> void:
 		mi.extra_cull_margin = 1.0
 
 func _waterfall(x: float, z: float, width: float, top: float, bottom := 0.0, yaw := 0.0, heavy := false) -> void:
-	_quad(Vector2(width, top - bottom), Vector3(x, (top + bottom) * 0.5, z), FALL, {"seed": x * 3.1 + top}, yaw)
-	_quad(Vector2(width * 0.7, top - bottom), Vector3(x + 0.1, (top + bottom) * 0.5, z + 0.12), FALL, {"seed": x * 7.7 + top}, yaw)
+	var turn := Basis(Vector3.UP, deg_to_rad(yaw))
+	var length_m := top - bottom
+	var arc := minf(1.75, length_m * .14)
+	var impact := Vector3(x,bottom,z) + turn.z * arc
+	for i in (5 if heavy else 3):
+		var k := float(i) / (4.0 if heavy else 2.0) - 0.5
+		var sheet := QuadMesh.new()
+		sheet.size = Vector2(width * (1.04 - absf(k)), length_m)
+		sheet.subdivide_width = 24
+		sheet.subdivide_depth = 16
+		var water := MeshInstance3D.new()
+		water.mesh = sheet
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://scripts/cascade.gdshader")
+		mat.set_shader_parameter("arc", arc * (1.0 + k*.44))
+		mat.set_shader_parameter("length_m", length_m)
+		mat.set_shader_parameter("seed", top + i*9.36)
+		water.material_override = mat
+		water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		water.transform = Transform3D(turn * Basis(Vector3.UP,k*.69), Vector3(x, (top+bottom)*.5, z) + turn * Vector3(width*k*.65,0,.22*sin(i*2.5)))
+		water.extra_cull_margin = 2.6
+		add_child(water)
+	var mist_box := (turn * Vector3(width*.42,.2,.42)).abs()
 	if heavy:
-		# A thick sheet: more layers, wider spray and a mist cloud where it lands.
-		_quad(Vector2(width * 0.85, top - bottom), Vector3(x - 0.08, (top + bottom) * 0.5, z + 0.06), FALL, {"seed": x * 5.3 + top}, yaw)
-		_quad(Vector2(width * 0.5, top - bottom), Vector3(x + 0.05, (top + bottom) * 0.5, z + 0.2), FALL, {"seed": x * 9.1 + top}, yaw)
-		_spray(Vector3(x, bottom + 0.3, z + 0.6), Vector3(width * 0.6, 0.2, 0.5), 60, 0.35, Color(0.75, 0.85, 0.95, 0.07), 1.2, 1.6, -0.3)
-	_spray(Vector3(x, bottom + 0.1, z + 0.4), Vector3(width * 0.45, 0.05, 0.3), 80, 0.07, Color(0.7, 0.82, 0.92, 0.16), 2.0, 0.6)
+		_spray(impact+Vector3.UP*.23, mist_box, 62, .68, Color(.53,.72,.94,.062), 2.1, 1.4, -.72)
+	_spray(impact, mist_box, 94, .185, Color(.66,.78,.9,.12), 2.4, .76)
+	_spray(impact, mist_box, 100, .037, Color(.83,.9,1,.44), 3.8, .85, -8.0)
 	var sound := AudioStreamPlayer3D.new()
 	sound.stream = Fx.rain_loop()
-	sound.position = Vector3(x, bottom + 1.0, z + 0.5)
+	sound.position = impact + Vector3.UP
 	sound.unit_size = 4.0
 	sound.volume_db = -8.0
 	sound.pitch_scale = 0.55
@@ -309,12 +322,12 @@ func _sky() -> void:
 	var sky := Sky.new()
 	var sm := PanoramaSkyMaterial.new()
 	sm.panorama = load("res://assets/sky/storm.hdr")
-	sm.energy_multiplier = 0.2
+	sm.energy_multiplier = 0.125
 	sky.sky_material = sm
 	e.background_mode = Environment.BG_SKY
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.38, 0.52, 0.68)
+	e.ambient_light_color = Color(0.43, 0.53, 0.64)
 	e.ambient_light_energy = 0.8
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
@@ -328,12 +341,12 @@ func _sky() -> void:
 	# Screen-space reflections are off: they smeared the image in test renders.
 	e.ssr_enabled = false
 	e.fog_enabled = true
-	e.fog_light_color = Color(0.20, 0.29, 0.38)
-	e.fog_density = 0.016
+	e.fog_light_color = Color(0.24, 0.31, 0.42)
+	e.fog_density = 0.021
 	e.fog_sky_affect = 0.3
 	e.adjustment_enabled = true
 	e.adjustment_contrast = 1.1
-	e.adjustment_saturation = 0.92
+	e.adjustment_saturation = 0.85
 	environment = e
 	we.environment = e
 	add_child(we)
@@ -433,10 +446,32 @@ func _cliffs() -> void:
 	_waterfall(31.45, 8.0, 2.6, 5.6, 0.0, -90.0)
 	_waterfall(31.45, 25.0, 1.8, 5.6, 0.0, -90.0)
 
-## The temple front (tools/ruingen.py, front.glb) in three layers: a broken first tier with a deep
-## arched gate pylon and wings stepping forward at both corners; a taller arcaded range set back on
-## it; a great broken arch and two broken towers behind. Water cascades down through the gaps.
-const GLOW_WINDOW := "shader_type spatial; render_mode unshaded; void fragment() { float bar = step(0.47, UV.x) * step(UV.x, 0.53); ALBEDO = mix(vec3(1.0, 0.48, 0.14) * (1.2 + 0.8 * UV.y), vec3(0.02), bar); }"
+## Recessed shrines. The hot core is a separate hanging lantern; the wall behind it
+## only catches a pool of light, vignetted at the jambs and ceiling.
+const GLOW_WINDOW := """
+shader_type spatial;
+render_mode unshaded;
+uniform float seed;
+void fragment() {
+	vec2 p = UV - vec2(.5,.53);
+	float l = exp(-9.0 * length(p*vec2(.91,1.38)));
+	float scatter = .88 + .12*sin(seed+TIME*3.4) + .07*cos(UV.x*61.0+seed);
+	ALBEDO = vec3(.012,.009,.009) + vec3(1.34,.44,.09)*l*scatter;
+}
+"""
+
+func _votive(mask: bool) -> Material:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://scripts/votive.gdshader")
+	mat.set_shader_parameter("grain",load("res://assets/textures/rockface_color.jpg"))
+	mat.set_shader_parameter("mask",mask)
+	return mat
+
+func _sconce(p: Vector3, scale: float, energy: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, -PI*.5).scaled(Vector3.ONE*scale), p)
+	stonework.put(self,"props","metal_lantern",xf)
+	stonework.put(self,"props","glow_lantern",xf,Color(1,.72,.37),false)
+	_lamp(p+Vector3.UP*.15, EMBER, energy,4.2)
 
 func _facade() -> void:
 	for n in ["ashlar_sanctuary", "carved_sanctuary"]:
@@ -456,11 +491,15 @@ func _facade() -> void:
 	_collide(Vector3(9.0, 3.0, 3.84), Vector3(16, 10.38, 2.4), false)
 	# The sanctum glows through the inner door; the tunnel catches it.
 	_quad(Vector2(2.2, 3.1), Vector3(16, 1.55, 0.98), "shader_type spatial; render_mode unshaded; void fragment() { ALBEDO = vec3(1.0, 0.42, 0.12) * (0.55 + 0.6 * UV.y * UV.y); }")
-	_lamp(Vector3(16, 2.4, 2.2), EMBER, 1.6, 5.0, true)
+	_lamp(Vector3(16, 1.8, 2.4), Color(1,.065,.025), .91, 5.0, true)
 	_lamp(Vector3(16.6, 6.1, 3.3), EMBER, 1.8, 5.4)
 	# Lit rooms behind the windows.
 	for g in RuinShapes.GLOWS:
-		_quad(Vector2(g[2], g[3]), Vector3(g[0], g[1] + g[3] * 0.5 - 0.15, g[4]), GLOW_WINDOW)
+		_quad(Vector2(g[2], g[3]), Vector3(g[0], g[1] + g[3] * 0.5, g[4]), GLOW_WINDOW, {"seed":g[0]})
+		_sconce(Vector3(g[0],g[1]+g[3]*.41,g[4]+.56), 1.55, 1.15)
+	for x in [13.1,18.9]:
+		_sconce(Vector3(x,5.57,5.39),1.52,2.04)
+	_sconce(Vector3(16.56,7.85,4.25),1.64,1.9)
 	for p in [Vector3(8.4, 2.8, 4.6), Vector3(23.6, 2.8, 4.6)]:
 		_lamp(p, EMBER, 1.3, 5.0)
 	# Banners: the great one on the gate pylon, smaller ones on the two wings.
@@ -468,26 +507,25 @@ func _facade() -> void:
 	_banner(Vector3(2.4, 8.6, 5.78), 1.1, 3.4)
 	_banner(Vector3(30.0, 5.4, 5.65), 1.0, 3.0)
 	_lamp(Vector3(14.1, 8.7, 7.6), Color(1.0, 0.71, 0.49), 0.57, 5.0)
-	# The guardian: a giant carved head watching the court, on its pedestal.
-	_piece("ped_statue", Vector3(23.0, 6.0, 3.0), 0.0)
-	_scan("marble_bust_01", Vector3(23.0, 7.2, 3.0), -8.0, 11.5, _rock_mat(Color(0.42, 0.52, 0.48), 0.5))
-	_lamp(Vector3(21.2, 8.0, 5.0), Color(0.55, 0.8, 0.9), 1.4, 6.0)
+	var figure := _votive(false)
+	var mask: MeshInstance3D = stonework.put(self,"front","carved_mask",Transform3D.IDENTITY)
+	mask.material_override = _votive(true)
+	_lamp(Vector3(21.68,9.48,5.21),Color(1,.94,.86),2.92,5.08)
 	for x in [7.0, 25.0]:
-		_scan("lion_head", Vector3(x, 0.9, 4.5), 0.0, 4.0, _rock_mat(STONE_MID))
+		_scan("lion_head", Vector3(x, 0.88, 4.29), 0.0, 4.0, figure)
 		_piece("ped_lion", Vector3(x, 0.0, 4.4), 0.0 if x < 16 else 180.0)
 		_collide(Vector3(1.6, 0.9, 1.4), Vector3(x, 0.45, 4.4))
 	for x in [11.6, 20.4]:
 		_piece("ped_statue", Vector3(x, 0.0, 4.9), 90.0 if x < 16 else -90.0)
-		_scan("gothic_statue", Vector3(x, 2.5, 4.9), 0.0, 1.7, _rock_mat(Color(0.55, 0.62, 0.60), 0.45))
+		_scan("gothic_statue", Vector3(x, 2.48, 4.71), 0.0, 1.52, figure)
 		_collide(Vector3(1.1, 2.6, 1.1), Vector3(x, 1.3, 4.9))
-	# The great cascade: from the broken arch at the back, through the gap in the middle range, over
-	# the first tier into the court. A second fall pours into the breach on the right.
-	_waterfall(9.8, -3.6, 3.4, 15.2, 9.4, 0.0, true)
-	_waterfall(9.95, 2.55, 3.0, 9.6, 5.9, 0.0, true)
-	_waterfall(9.95, 3.9, 3.6, 6.0, 0.0, 0.0, true)
-	_waterfall(25.9, 2.55, 1.4, 9.1, 3.0, 0.0, true)
-	_waterfall(27.0, 3.95, 1.6, 3.0, 0.0)
-	_waterfall(1.6, 5.6, 0.8, 10.5, 0.0)
+	# One high lip behind the galleries. Smaller spillways on the ledges.
+	_waterfall(9.67,-3.12,3.78,19.2,10.52,0.0,true)
+	_waterfall(9.63,2.89,3.36,11.89,5.46,0.0,true)
+	_waterfall(9.8,4.07,3.84,6.97,.13,0.0,true)
+	_waterfall(26.03,2.55,1.91,9.29,2.7)
+	_waterfall(26.94,3.95,2.06,3.22,0.0)
+	_waterfall(1.06,5.88,1.54,12.8,0.0)
 
 func _banner(pos: Vector3, w: float, h: float) -> void:
 	# One cloth sheet with folds and a sagging hem.
@@ -515,8 +553,7 @@ func _banner(pos: Vector3, w: float, h: float) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	var cloth := ShaderMaterial.new()
-	cloth.shader = Shader.new()
-	cloth.shader.code = """
+	cloth.shader = Style.shader("""
 shader_type spatial;
 render_mode cull_disabled;
 void fragment() {
@@ -530,7 +567,7 @@ void fragment() {
 	EMISSION = vec3(.105,.074,.06)*ink;
 	ROUGHNESS = .9;
 }
-"""
+""")
 	mi.material_override = cloth
 	mi.position = pos
 	add_child(mi)
@@ -635,25 +672,52 @@ func _xf(pos: Vector3, yaw: float, s: float) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * s), pos)
 
 func _greenery() -> void:
-	# Ivy curtains: over the court walls, from the temple's ledges and the chamber roofs.
+	# Trees rooted in the broken crowns, plus a second broken silhouette behind them.
+	var trees := [[3,18.1,-4,1.24],[6.0,14.04,1.55,.81],[1.3,12.78,4.1,1.1],
+		[12.94,19.18,-6.5,.81],[20.84,16.03,-3.62,.94],[25.8,16,-4.5,1.34],
+		[31.12,10.63,1.7,1.01],[28.7,8.49,4,.65],[9.3,18.26,-6,.74],
+		[-1,9.4,2,1.65],[33,9.4,3,1.02],[-1.8,7.49,21,1.11],[33.12,7.73,21,1.35],
+		[-1.8,4.62,10,1.69],[33.6,5.6,14.3,1.42],[4.6,5.7,32.9,1.2],[21.6,5.8,32.95,1.43]]
+	for t in trees:
+		var xf := _xf(Vector3(t[0],t[1],t[2]), t[0]*2.38, t[3])
+		for node in ["leaf_banyan","bark_banyan"]:
+			stonework.put(self,"front",node,xf,Color(1.11,1.15,.95),false)
+	# Asymmetric growth, thickest where water comes through. Bring the ivy out
+	# over the lip of the rolled tiles rather than burying it inside the eaves.
 	var ivy_a: Array = []
 	var ivy_b: Array = []
-	for i in 10:
-		var z := 2.0 + i * 3.1
-		ivy_a.append(_xf(Vector3(0.45, rng.randf_range(4.9, 5.3), z), PI * 0.5, rng.randf_range(0.8, 1.2)))
-		ivy_a.append(_xf(Vector3(31.55, rng.randf_range(4.9, 5.3), z + 1.2), -PI * 0.5, rng.randf_range(0.8, 1.2)))
-	for p in [Vector3(7.2, 5.9, 3.8), Vector3(21.6, 6.4, 3.8), Vector3(12.6, 7.4, 4.42), Vector3(6.0, 10.6, 2.48), Vector3(22.2, 11.6, 2.48), Vector3(1.6, 10.4, 5.48), Vector3(29.4, 7.2, 5.08)]:
-		ivy_b.append(_xf(p, 0.0, rng.randf_range(0.9, 1.3)))
-	for x in [5.0, 27.0]:
-		ivy_a.append(_xf(Vector3(x, 3.45, 20.45), 0.0, 1.0))
-		ivy_b.append(_xf(Vector3(x - 1.5, 3.45, 9.55), PI, 1.0))
-	for i in 8:
-		ivy_b.append(_xf(Vector3(rng.randf_range(2.0, 30.0), 5.0, 31.55), PI, rng.randf_range(0.9, 1.3)))
-	_plants("leaf_ivy_a", ivy_a, Color(1, 1, 1), true)
-	_plants("leaf_ivy_b", ivy_b, Color(1, 1, 1), true)
+	var ledges: Array = []
+	for v in [[1.75,12.92,6.23,1.38],[4.64,12.72,6.23,.83],[6.88,14.12,3.54,1.73],
+		[8.06,13.95,3.51,.99],[5.46,5.92,4.76,.86],[7.58,5.89,4.76,1.1],
+		[11.68,12.49,5.99,1.85],[12.69,12.43,5.96,.85],[17.97,12.41,5.97,.83],
+		[20.07,12.48,5.95,1.54],[21.04,14.01,3.62,.92],[24.58,14.02,3.63,1.7],
+		[22.03,5.93,4.76,.78],[24.92,5.88,4.72,1.21],[28.53,10.9,3.39,1.26],
+		[29.43,8.58,5.97,1.16],[11.93,16.66,-1.46,1.84],[20.86,16.65,-1.44,1.75],
+		[2.78,3.46,20.46,1],[6.52,3.46,20.46,.52],[25.57,3.46,20.46,.71],
+		[29.24,3.46,20.46,.76],[13.54,2.7,27.45,.47]]:
+		var at := Vector3(v[0],v[1],v[2])
+		ivy_b.append(_xf(at,0,v[3]))
+		if v[3]>1.08:
+			ivy_a.append(_xf(at - Vector3(.36, .04, 0),0,v[3]*.86))
+		ledges.append(_xf(at+Vector3(0,.013,-.13),v[0],v[3]*1.01))
+	for p in [Vector3(9.8,5.38,8),Vector3(22.2,5.38,13),Vector3(22.2,5.38,23),Vector3(9.8,5.38,18)]:
+		ledges.append(_xf(p,p.z,.99))
+		ivy_b.append(_xf(p + Vector3(.12,0,.62),0,.63))
+	for z in [5.0,11.0,17.5,21.8,27.0,30.0]:
+		ivy_a.append(_xf(Vector3(.54,5.92,z),PI*.5,1.18))
+		ivy_a.append(_xf(Vector3(31.46,5.89,z-.46),-PI*.5,1.18))
+	for x in [8.44,23.56]:
+		for z in [10.86,15.82,19.43]:
+			ivy_b.append(_xf(Vector3(x,3.48,z),PI*.5 if x<16 else -PI*.5,.61))
+			ledges.append(_xf(Vector3(x,3.47,z),z,.71))
+	for x in [3.3,9.5,15.22,24.3,29.63]:
+		ivy_b.append(_xf(Vector3(x,5.5,31.49), PI, 1.24))
+	_plants("leaf_ivy_a", ivy_a, Color(1.66,1.96,1.23))
+	_plants("leaf_ivy_b", ivy_b, Color(1.83,2.03,1.22))
+	_plants("leaf_fern_b",ledges,Color(1.48,1.72,1.06))
 	# Moss cushions along wall feet, ledges and wall tops; grass in the joints near the edges.
 	var moss: Array = []
-	for i in 90:
+	for i in 22:
 		var at := Vector3(rng.randf_range(1.0, 31.0), 0.03, rng.randf_range(4.0, 31.0))
 		match i % 4:
 			0: at.x = rng.randf_range(0.6, 1.4)
@@ -666,19 +730,19 @@ func _greenery() -> void:
 	var top_moss: Array = []
 	var top_grass: Array = []
 	var top_fern: Array = []
-	for i in _tops.size():
+	for i in range(0, _tops.size(), 3):
 		var t: Vector3 = _tops[i]
-		top_moss.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(0.4, 0.7), 1.0, rng.randf_range(0.4, 0.7))), t))
+		top_moss.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(0.8, 1.8), 2.2, rng.randf_range(0.7, 1.0))), t))
 		if i % 2 == 0:
 			top_grass.append(_xf(t, rng.randf() * TAU, rng.randf_range(0.35, 0.6)))
 	# Small ferns at the feet of the gate walls, clear of the way through.
 	for p in [Vector3(9.0, 0, 26.35), Vector3(10.6, 0, 26.4), Vector3(12.1, 0, 26.35), Vector3(9.6, 0, 27.7), Vector3(11.3, 0, 27.75), Vector3(22.6, 0, 25.8), Vector3(20.2, 0, 27.1)]:
 		top_fern.append(_xf(p, rng.randf() * TAU, rng.randf_range(0.4, 0.55)))
 	moss.append_array(top_moss)
-	_plants("leaf_moss", moss)
+	_plants("leaf_moss", moss,Color(1.42,1.91,1.1))
 	_plants("leaf_fern_b", top_fern)
 	var tufts: Array = []
-	for i in 160:
+	for i in 78:
 		var at := Vector3(rng.randf_range(1.0, 31.0), 0.02, rng.randf_range(4.5, 31.0))
 		if i % 2 == 0:
 			at.x = rng.randf_range(0.8, 2.2) if i % 4 == 0 else rng.randf_range(29.8, 31.2)
@@ -693,7 +757,7 @@ func _greenery() -> void:
 		ferns.append(_xf(p, rng.randf() * TAU, rng.randf_range(0.9, 1.4)))
 	_plants("leaf_fern_a", ferns, Color.WHITE, true)
 	var small: Array = []
-	for i in 30:
+	for i in 12:
 		small.append(_xf(Vector3(rng.randf_range(0.8, 31.2), 0.0, rng.randf_range(4.5, 31.2)) * Vector3(1, 0, 1) + Vector3(0, 0.02, 0), rng.randf() * TAU, rng.randf_range(0.7, 1.2)))
 		var s: Transform3D = small[small.size() - 1]
 		if absf(s.origin.x - 16.0) < 8.5:
@@ -716,7 +780,7 @@ func _greenery() -> void:
 			var name := "ruin_block_%d" % (rng.randi() % 6)
 			var b := Basis.from_euler(Vector3(rng.randf_range(-0.25, 0.25), rng.randf() * TAU, rng.randf_range(-0.25, 0.25))).scaled(Vector3.ONE * rng.randf_range(0.6, 1.2))
 			stonework.put(self, "ruins", name, Transform3D(b, at), RUIN_TINT)
-	for p in [Vector3(1.0, 0, 7.4), Vector3(30.9, 0, 7.0), Vector3(8.0, 0, 30.8), Vector3(19.0, 0, 30.8)]:
+	for p in [Vector3(1.0, 0, 7.4), Vector3(30.9, 0, 7.0)]:
 		_scan("rock_moss_set_02", p, rng.randf() * 360.0, 0.7)
 	_scan("root_cluster_01", Vector3(2.0, 0, 30.0), 40.0, 0.8)
 	_scan("rock_moss_set_01", Vector3(28.5, 0, 30.5), 0.0, 0.55)
@@ -733,15 +797,15 @@ func _braziers() -> void:
 
 func _dropship() -> void:
 	var ship := Node3D.new()
-	ship.position = Vector3(22.0, 14.5, 7.0)
+	ship.position = Vector3(22.0, 19.5, 7.0)
 	ship.rotation.y = deg_to_rad(-30.0)
 	add_child(ship)
 	stonework.put(ship, "dropship", "hull_ship", Transform3D.IDENTITY, Color(1, 1, 1), false)
 	stonework.put(ship, "dropship", "glow_engine", Transform3D.IDENTITY, Color(1.0, 0.4, 0.15), false)
 	stonework.put(ship, "dropship", "red_ship", Transform3D.IDENTITY, Color(1.0, 0.18, 0.12), false)
 	var bob := ship.create_tween().set_loops()
-	bob.tween_property(ship, "position", Vector3(20.8, 15.0, 7.6), 4.0).set_trans(Tween.TRANS_SINE)
-	bob.tween_property(ship, "position", Vector3(22.0, 14.5, 7.0), 4.0).set_trans(Tween.TRANS_SINE)
+	bob.tween_property(ship, "position", Vector3(20.8, 20.0, 7.6), 4.0).set_trans(Tween.TRANS_SINE)
+	bob.tween_property(ship, "position", Vector3(22.0, 19.5, 7.0), 4.0).set_trans(Tween.TRANS_SINE)
 	var beam := SpotLight3D.new()
 	beam.light_color = Color(0.75, 0.88, 1.0)
 	beam.light_energy = 6.0
@@ -752,7 +816,7 @@ func _dropship() -> void:
 
 func _weather() -> void:
 	var p := CPUParticles3D.new()
-	p.amount = 2600
+	p.amount = 3150
 	p.lifetime = 0.8
 	p.preprocess = 1.0
 	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -762,7 +826,7 @@ func _weather() -> void:
 	p.initial_velocity_min = 13.0
 	p.initial_velocity_max = 16.0
 	var drop := BoxMesh.new()
-	drop.size = Vector3(0.006, 0.34, 0.006)
+	drop.size = Vector3(0.008, 0.49, 0.008)
 	var m := ShaderMaterial.new()
 	m.shader = Style.shader(RAIN)
 	drop.material = m

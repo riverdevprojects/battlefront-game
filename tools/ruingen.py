@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sanctuary import Sanctuary, breach
 from meshlib import Mesh, write_glb, add, rot_y, rot_x, rot_z
 from ruinlib import (ruin_wall, ruin_column, fallen_drums, pedestal, rubble_heap, chunk, rock_col, weather,
-                     ruin_tower, vault, ruin_cornice, interp, block_heap, stone_prism)
+                     ruin_tower, ruin_cornice, stone_prism)
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "assets", "models", "arch", "ruins.glb")

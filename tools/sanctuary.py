@@ -10,9 +10,8 @@ GOLD = (.9, .66, .36)
 
 
 def breach(length, rnd, left):
-    # One envelope. Sweep a continuous chamfered section through the fracture
-    # survey, with extra sampling at the mortar beds. Erode the shared vertices
-    # rather than offsetting individual stones (even the returns stay bonded).
+    # Horizontal slices through a continuous mortar core, with a fractured
+    # return and a straight footprint. The dressed skin stands 26 mm proud.
     fracture = [(0,0,6.6),(.57,.035,6.54),(.64,.01,6.41),(1.15,.04,6.5),
                 (1.21,.09,6.29),(1.57,.04,6.22),(1.66,.08,5.99),(2.14,.13,6.07),
                 (2.27,.25,5.74),(2.57,.43,5.63),(2.71,.61,5.19),(2.77,.77,4.21),
@@ -21,53 +20,79 @@ def breach(length, rnd, left):
                 (1.92,.32,3.72),(2.25,.65,3.68),(2.36,1.31,3.35),(2.87,1.85,3.07)]
     l_edge = [(y,x) for y,x,_ in fracture]
     r_edge = [(y,x) for y,_,x in fracture]
-    beds = [-.08,.62,1.18,1.67,2.23,2.75,3.29,3.86] if left else [-.08,.71,1.37,1.94,2.31,2.87]
     def height(x):
         return max((y for y,a,b in fracture if a-.04 <= x <= b+.04), default=.18)
     wall = Mesh()
     prev = None
-    nx,nz = round(length/.043),18
-    for i,(lo,hi) in enumerate(zip(beds,beds[1:])):
-        joints = []
-        x = -.14
-        while x < length:
-            x += rnd.uniform(.61,1.62)
-            joints.append((x,rnd.uniform(-.37,.37)))
-        for y in [lo,lo+.017,lo+.046]+[lo+.046+(hi-lo-.092)*k/9 for k in range(1,10)]+[hi-.017]:
-            a,b = interp(l_edge,y),interp(r_edge,y)
-            bed = min(1,min(y-lo,hi-y)/.037)
-            ring = []
-            for side in [1,-1]:
-                for j in range(nx+nz):
-                    t = min(j/nx,1)
-                    x = a+(b-a)*(t if side>0 else 1-t)
-                    z = side*(.46-.92*max(0,(j-nx)/nz))
-                    n = fbm(2.1*x,2.7*y,2.1*z,3,42)-.5
-                    grit = fbm(10*x,10*y,10*z,2,14)-.5
-                    joint = min(abs(x-u-(y-lo)*v+.022*grit) for u,v in joints)
-                    f = min(bed, joint/.032) if j<nx else bed
-                    # Spall off the arris, leaving the hard bed underneath it intact.
-                    dx,dz = min(x-a,b-x),.46-abs(z)
-                    radius = .12 + n*.26 + grit*.086
-                    chip = max(0,radius-dx-dz)*.52
-                    inset = .027*(1-f) + chip + grit*.023 + n*.053
-                    tone = (.46+.54*f)*(.89+.19*n+.14*grit)
-                    if j>=nx: tone *= .82
-                    px = x + (inset+grit*.032)*max(0,1-dx/.23)*(1 if x-a<b-x else -1)
-                    py = y+.026*sin(x*2.9)+n*.067+grit*.016
-                    pz = z*(1-inset/.46)-.022*y
-                    ring.append(wall.add((px,py,pz),mul(PALE,tone)))
-            if prev:
-                for k in range(len(ring)):
-                    wall.quad(prev[k-1],prev[k],ring[k],ring[k-1])
-            else:
-                bottom = ring
-            prev = ring
+    for h,a,b in fracture:
+        ring = []
+        for side in [1,-1]:
+            for x,z in [(a+.055,.434),(b-.063,.434),(b,.35),(b-.015,.11),
+                        (b+.018,-.07),(b-.012,-.37)]:
+                x = x if side==1 else a+b-x
+                ring.append(wall.add((x,h,z*side),(.34,.31,.27)))
+        if prev:
+            for k in range(len(ring)):
+                wall.quad(prev[k-1],prev[k],ring[k],ring[k-1])
+        else:
+            bottom = ring
+        prev = ring
     for row,flip in [(prev,True),(bottom,False)]:
         c = wall.add(tuple(sum(wall.v[k][i] for k in row)/len(row) for i in range(3)),SLATE)
         for j,k in enumerate(row):
             if flip: wall.tri(row[j-1],k,c)
             else: wall.tri(k,row[j-1],c)
+
+    def dress(x0,x1,lo,hi):
+        # On broken ends, cut the facing back to the closest part of the return.
+        levels = [lo,hi]+[y for y,_,_ in fracture if lo<y<hi]
+        a = max(x0,max(interp(l_edge,y) for y in levels)+.039)
+        b = min(x1,min(interp(r_edge,y) for y in levels)-.04)
+        if b-a < .143: return
+        col = rock_col(rnd,PALE)
+        # Split corners and short flat spalls along the arris. No displacement
+        # of the face or rounding of the silhouette across the stone.
+        for side in [1,-1]:
+            w,h = b-a-.009,hi-lo-.01
+            rim = []
+            for u,v,s,t,span in [(0,0,1,0,w),(w,0,0,1,h),(w,h,-1,0,w),(0,h,0,-1,h)]:
+                cut = min(.19*span,rnd.choice([.007,.015,.019,.039,.068,.093]))
+                rim.append((u+s*cut,v+t*cut))
+                if rnd.random()<.49 and span>.36:
+                    f = span*rnd.uniform(.32,.68)
+                    for off,depth in [(-.064,0),(-.029,.021),(.005,.024),(.075,0)]:
+                        rim.append((u+s*(f+off)-t*depth, v+t*(f+off)+s*depth))
+                cut = min(span*.19,rnd.uniform(.004,.056))
+                rim.append((u+s*(span-cut),v+t*(span-cut)))
+            rows = []
+            z = rnd.uniform(.456,.464)
+            for dz,inset,light in [(.415,0,.43),(z-.014,0,.78),(z,.014,1.)]:
+                row = []
+                for x,y in rim:
+                    px = a+.0045+inset+x*(1-2*inset/w)
+                    py = lo+.005+inset+y*(1-2*inset/h)
+                    row.append(wall.add((px,py,dz*side),mul(col,light)))
+                rows.append(row if side>0 else row[::-1])
+            c = wall.add(((a+b)/2,(lo+hi)/2,z*side),col)
+            for k in range(len(rim)):
+                for outer,inner in zip(rows,rows[1:]):
+                    wall.quad(outer[k-1],outer[k],inner[k],inner[k-1])
+                wall.tri(c,rows[-1][k-1],rows[-1][k])
+
+    # Bond pattern. Mix squat closers and tall headers instead of one brick pitch.
+    courses = [(0,.58,[.8,2.17,3.5,4.64,5.47]),(.58,1.19,[1.34,2.64,3.81,4.93,5.96]),
+               (1.19,1.57,[.78,1.73,3.2,4.5,5.55]),(1.57,2.2,[1.21,2.74,3.75,4.96,5.73]),
+               (2.2,2.67,[.91,2.29,3.14,4.29,5.24]),(2.67,3.24,[1.72,2.65,3.47]),
+               (3.24,3.86,[2.52,3.09])] if left else [
+               (0,.52,[.67,1.7,3.06]),(.52,1.34,[1.15,2.3,3.44]),(1.34,1.91,[.71,1.76,2.72]),
+               (1.91,2.31,[1.42,2.21,3.05]),(2.31,2.87,[2.61])]
+    for lo,hi,joints in courses:
+        for a,b in zip([0]+joints,joints+[length]):
+            if (a==4.93 or a==3.75 or a==1.15) and hi-lo>.56:
+                dress(a,b,lo,lo+.28)
+                dress(a,b,lo+.28,hi)
+            else:
+                dress(a,b,lo,hi)
     tops = [((a+b)/2,y-.05,0) for y,a,b in fracture[-1:]]
     strips = round(length/.5)
     dx = length/strips
@@ -174,7 +199,21 @@ class Sanctuary:
         self.beam(l-.03,r+.03,y,lo,z-.012,z-1.8)
         self.arch(x,lo,w,h,z+.05,3,.58)
         self.band(l-.41,r+.41,lo-.35,z,.8)
-        self.lights.append((x,lo,w,h-lo,z-1.45))
+        if x == 23:  # the mask is cut into this blind bay
+            self.beam(l-.06,r+.06,lo,h+.02,1.98,.42,(.25,.26,.21),True)
+            self.diamond(23,10.13,3.19,.27)
+            self.band(l,r,6.35,2.7,1.06)
+            return
+        # Return the stone into the jamb. Wooden screens stand clear of the
+        # light source; the framing actually occludes it as the viewer moves.
+        for u in [l+.095,r-.095]:
+            self.pier(u,lo,h,z-.33,.214)
+        for q in [.22,.78]:
+            u = l+w*q
+            self.beam(u-.042,u+.042,lo,h,z-.63,z-.8,SLATE,True)
+        for y in [lo+.22,lo+.45,h-.71,h-.56]:
+            self.beam(l,r,y,y+.061,z-.59,z-.75,GOLD,True)
+        self.lights.append((x,lo,w+.03,h-lo,z-1.45))
 
     def build(self):
         # Great gate and shaded vestibule. The inner doorway is four metres behind the archivolt.
@@ -193,6 +232,13 @@ class Sanctuary:
             self.beam(x-.55,x+.55,0,3.53,1.55,.31)
             self.pier(x,0,3.53,1.91,.56)
             self.pier(x,3.74,8.67,1.73,.48)
+        # Inner threshold and sealed carved doors.
+        for side in [-1,1]:
+            x = 16+side*.55
+            self.beam(x-.514,x+.514,0,3.68,1.1,.49,(.31,.12,.067),True)
+            self.beam(x-.38,x+.38,.35,2.54,1.129,1.01,(.52,.24,.103),True)
+            for y in [.38,2.49]: self.band(x-.51,x+.51,y,1.14,.19)
+            self.diamond(x,1.51,1.22,.248)
         # Lower cloister and cascade channel, recessed upper galleries.
         self.bay(2.5,8.32,0,5.75,3.66,5.92,1.62,1.36,4.01)
         self.beam(8.24,11.57,0,5.93,3.59,-2.1,SLATE)
@@ -218,6 +264,14 @@ class Sanctuary:
             self.roof(a,b,t-.9,z+.1,.81)
             self.band(a,b,4.11,z,.92)
             for x in [a+.46,b-.46]: self.pier(x,0,t-.8,z+.34,.78)
+        # Carved votive shrines: plinths carry the figures up into shadowed hoods.
+        for x in [11.6,20.4]:
+            self.pier(x,.55,2.51,5.26,.83)
+            self.arch(x,2.4,1.55,5.84,5.33,2.12,.49)
+            self.band(x-1,x+1,5.79,5.3,.74)
+        for x in [7,25]:
+            self.beam(x-.88,x+.88,.4,3.34,4.01,3.64,(.36,.34,.28),True)
+            self.band(x-1.02,x+1.02,3.46,4.28,.59)
         # Water gate, upper sanctum and crumbling skyline beyond the roofs.
         self.beam(7.61,12.01,5.7,18.66,-3.87,-6.52,SLATE)
         self.beam(11.82,22.72,9,16.04,-2.73,-5.6)
@@ -234,4 +288,95 @@ class Sanctuary:
                 u = i*pi/25
                 s = self.rnd.uniform(.37,.95)
                 self.cut.merge(chunk(s,s*1.37,s,self.rnd),lambda p:add(p,(x+(r-.43)*cos(u),t-.26+.53*sin(4*u+x),z+(r-.43)*sin(u))))
-        return [('ashlar_sanctuary',weather(self.mass),None),('carved_sanctuary',weather(self.cut),None)]
+        # Continuous rock face behind the water, well back between abutments.
+        self.beam(7.88,11.52,5.25,11.01,1.72,-4.42,SLATE)
+        self.beam(8.04,11.62,6.0,8.64,2.71,-2.53,SLATE)
+        for i in range(56):
+            # Water scours the cleft between galleries, breaking over shelves.
+            y = self.rnd.choice([6,6,11.1,17.96])+self.rnd.uniform(-.52,.44)
+            x = self.rnd.uniform(7.86,11.98)
+            z = 3.27 if y<8 else (1.98 if y<14 else -3.91)
+            self.mass.merge(chunk(1.31,1.54,1.71,self.rnd,rough=.086),lambda p:add(p,(x,y,z)))
+        # A bracket for the hanging lantern and a recessed coffer above it.
+        for a,b in [(14.17,14.57),(17.43,17.83)]:
+            self.beam(a,b,3.81,7.42,1.97,1.32,SLATE,True)
+        self.band(14.34,17.66,7.28,1.84,.97)
+        self.cut.merge(tube([(16.56,8.21,4.24),(16.56,8.94,4.24)],.041).paint(GOLD))
+        return [('carved_mask',guardian(),None)] + banyan() + [('ashlar_sanctuary',weather(self.mass),None),('carved_sanctuary',weather(self.cut),None)]
+
+
+def guardian():
+    """A votive mask hewn in high relief. Profile the jaw and brow in horizontal
+    sections, then model eyelids, nose, lips and tooling in the depth field."""
+    from math import exp
+    m = Mesh()
+    width = [(-1,.12),(-.95,.48),(-.82,.75),(-.45,.96),(-.08,1.05),(.42,1.06),(.77,.94),(1,.63)]
+    depth = [(-1,.05),(-.93,.65),(-.8,.94),(-.71,1.02),(-.57,.93),(-.27,1),(.4,1.01),(1,.72)]
+    def point(i,j):
+        u,v = (i-56)/56,(j-64)/64
+        x = 1.46*u*interp(width,v)
+        y = v*2.03
+        a = abs(x)
+        def relief(cx,cy,rx,ry):
+            return exp(-((a-cx)/rx)**2-((y-cy)/ry)**2)
+        eye = .28 + .17*(a-.59)
+        brow = .59-.59*(a-.67)**2
+        mouth = -.91+.14*a+.025*sin(a*10)
+        z = .21+interp(depth,v)*(1-abs(u)**2.3)**.54
+        z += .18*relief(.79,-.18,.42,.33)-.32*relief(.65,eye,.54,.26)
+        z += .24*relief(.61,brow,.69,.15)+.19*relief(.62,eye,.39,.14)
+        z -= .101*relief(.61,eye-.045+.39*(a-.6)**2,.37,.041)
+        z += .087*relief(.61,eye-.115+.33*(a-.6)**2,.36,.052)
+        z += .39*relief(0,.025,.21,.61)+.46*relief(0,-.36,.27,.217)
+        z += .24*relief(.29,-.43,.141,.129)-.137*relief(.22,-.5,.085,.055)
+        z += .16*relief(0,-.89,.72,.42)+.135*relief(.17,mouth+.078,.295,.086)
+        z += .182*relief(0,mouth-.105,.45,.109)-.075*relief(0,mouth,.47,.04)
+        z += .04*relief(.2,1.33,.8,.21)
+        z += .08*(fbm(x*7,y*7,10,3,7)-.5)
+        return (23+x,8.87+y,1.72+z)
+    m.grid(112,128,point)
+    for i,(x,y,z) in enumerate(m.v):
+        a = abs(x-23)
+        groove = abs(y-(9.105+.17*(a-.59)-.39*(a-.6)**2))<.038 and .19<a<1.06
+        lip = y-7.96-.14*a-.025*sin(a*10)
+        patina = fbm(x*1.68,y*.63,z*2,3,67)
+        tint = (.5,.53,.34) if patina>.64 else (.97,.88,.7)
+        m.c[i] = mul(tint,.28 if groove or (abs(lip)<.043 and a<.49) else min(1,(z-1.7)*.92))
+    # Stepped diadem, central blade and pendent ear ornaments.
+    crown = lathe([(1.52,9.91),(1.6,10.01),(1.6,10.14),(1.48,10.21),(1.55,10.34),
+                   (1.58,10.85),(1.67,10.94),(1.63,11.12),(1.31,11.29),(1.1,11.92)],seg=42,flutes=18,flute_depth=.17,flute_range=(10.32,10.93),wobble=.066)
+    m.merge(crown.paint(PALE),lambda p:(23+p[0],p[1],1.68+p[2]*.86))
+    for side in [-1,1]:
+        loop = [(23+side*(1.37+.23*cos(i*pi/12)),8.38+.63*sin(i*pi/12),2.19) for i in range(25)]
+        m.merge(tube(loop,.1,8).paint(GOLD))
+    return m
+
+
+def banyan():
+    """Wind-pruned skyline tree. Branches fork towards overlapping crowns of
+    leaf sprays. Deliberately irregular open spaces between the main limbs."""
+    rnd = random.Random(5345)
+    leaves, branches = Mesh(),Mesh()
+    def wood(path,r):
+        branches.merge(tube(path,r,6,.25).paint((.15,.108,.083)))
+    wood([(0,-.86,0),(.25,1,0),(-.09,2.33,.1),(-.04,3,.07),(.74,4,.11)],.37)
+    for i in range(9):
+        u = i*2.4
+        root = [(.17,1.55,0),(.33*cos(u),.4,.33*sin(u)),(1.1*cos(u),-.08,1.1*sin(u))]
+        wood(root,.185)
+        stem = [(.19,1.35,.02),(-.09,2.33,.08),(.11,3.18,.06)][i%3]
+        w = 1.64+.84*sin(4*i)
+        elbow = add(stem,(w*.53*cos(u),.56,w*.5*sin(u)))
+        tip = add(stem,(w*cos(u)+.37,rnd.uniform(1.18,2.28),w*sin(u)))
+        wood([stem,elbow,tip],.154)
+        for k in range(4):
+            apex = add(tip,(rnd.uniform(-.95,.95),rnd.uniform(.25,.88),rnd.uniform(-.83,.83)))
+            wood([elbow,add(tip,(0,.06,0)),apex],.06)
+            for j in range(127):
+                r,ang = rnd.random()**.5, rnd.random()*2*pi
+                p = add(apex,(r*cos(ang),rnd.uniform(-.29,.28)+.33-r*r*.58,r*sin(ang)))
+                q = rnd.uniform(.08,.20)
+                col = mul((.209,.388,.089),rnd.uniform(.34,1.28)*(1.25-.5*r))
+                ids = [leaves.add(add(p,(cos(t+ang)*q,q*(.8*sin(t+ang*4)-.5*abs(sin(t))),sin(t+ang)*q)),col) for t in (0,1.41,3.14,4.61)]
+                leaves.quad(*ids)
+    return [('leaf_banyan',leaves,None),('bark_banyan',branches,None)]
