@@ -234,21 +234,21 @@ def units():
     rnd = random.Random(900)
     rect = lambda w, h: [(-w * 0.5, -h * 0.5), (w * 0.5, -h * 0.5), (w * 0.5, h * 0.5), (-w * 0.5, h * 0.5)]
     for i in range(6):
-        st = stone_prism(rect(0.6, 0.4), 0.04, -0.04, rnd, bevel=0.045, bulge=0.008, rough=0.01, chip=0.25, col=rock_col(rnd, WARM), back=False)
+        st = stone_prism(rect(0.6, 0.4), 0.04, -0.04, rnd, bevel=0.028, bulge=0.008, rough=0.008, chip=0.3, col=rock_col(rnd, WARM), back=False, cut=(0.006, 0.02))
         parts.append(("unit_slab_%d" % i, weather(st, -0.4, 0.5, wet=0.8), None))
     for i in range(4):
         c = chunk(0.2, 0.2, 0.08, rnd, cuts=6, depth=(0.1, 0.35), rough=0.06, col=rock_col(rnd, (0.6, 0.57, 0.52)))
         parts.append(("unit_chip_%d" % i, c, None))
     for i in range(4):
         wood = (0.5 * rnd.uniform(0.8, 1.15), 0.36 * rnd.uniform(0.8, 1.1), 0.26 * rnd.uniform(0.8, 1.1))
-        st = stone_prism(rect(0.2, 1.6), 0.015, -0.015, rnd, bevel=0.01, bulge=0.002, rough=0.003, chip=0.25, col=wood, back=False)
+        st = stone_prism(rect(0.2, 1.6), 0.015, -0.015, rnd, bevel=0.008, bulge=0.002, rough=0.003, chip=0.25, col=wood, back=False, cut=(0.003, 0.01))
         parts.append(("unit_plank_%d" % i, st, None))
     for i in range(3):
         wood = (0.36 * rnd.uniform(0.85, 1.1), 0.25 * rnd.uniform(0.85, 1.1), 0.17)
-        st = stone_prism(rect(1.0, 0.2), 0.1, -0.1, rnd, bevel=0.022, bulge=0.004, rough=0.008, chip=0.5, col=wood)
+        st = stone_prism(rect(1.0, 0.2), 0.1, -0.1, rnd, bevel=0.022, bulge=0.004, rough=0.008, chip=0.5, col=wood, cut=(0.01, 0.035))
         parts.append(("unit_beam_%d" % i, st, None))
     for i in range(4):
-        st = stone_prism(rect(0.3, 0.4), 0.2, -0.2, rnd, bevel=0.035, bulge=0.006, rough=0.008, chip=0.4, col=rock_col(rnd, (0.86, 0.82, 0.74)))
+        st = stone_prism(rect(0.3, 0.4), 0.2, -0.2, rnd, bevel=0.035, bulge=0.006, rough=0.008, chip=0.4, col=rock_col(rnd, (0.86, 0.82, 0.74)), cut=(0.01, 0.04))
         parts.append(("unit_dressed_%d" % i, weather(st, -0.6, 0.4, wet=1.0), None))
     return parts
 

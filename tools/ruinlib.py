@@ -101,7 +101,7 @@ def weather(m, ground=0.0, moss=0.5, wet=1.6, seed=0):
 
 # --- stones ----------------------------------------------------------------------------------------
 
-def stone_prism(poly, zf, zb, rnd, bevel=0.06, bulge=0.014, chip=0.35, rough=0.016, col=None, detail=1, back=True):
+def stone_prism(poly, zf, zb, rnd, bevel=0.06, bulge=0.014, chip=0.35, rough=0.016, col=None, detail=1, back=True, cut=(0.03, 0.09)):
     """A stone whose face is the 2D polygon (x, y), running from depth zb to zf (zf > zb):
     bevelled, pillowed, chipped and rough on its faces. detail=0 is a lighter stone for far walls;
     back=False leaves out the hidden back face. Returns a Mesh."""
@@ -145,11 +145,11 @@ def stone_prism(poly, zf, zb, rnd, bevel=0.06, bulge=0.014, chip=0.35, rough=0.0
         z_face = zf if side > 0 else zb
         o, i_, mid = [], [], []
         for j, p in enumerate(pts):
-            cut = rnd.uniform(0.03, 0.09) if j in chips else 0.0
-            q = toward(p, cut * 0.8)
-            o.append(disp((q[0], q[1], z_face - side * (bev * 0.9 + cut * 0.9)), side))
-            qi = toward(p, bev + cut)
-            i_.append(disp((qi[0], qi[1], z_face - side * cut * 0.4), side))
+            cj = rnd.uniform(*cut) if j in chips else 0.0
+            q = toward(p, cj * 0.8)
+            o.append(disp((q[0], q[1], z_face - side * min(bev * 0.9 + cj * 0.9, (zf - zb) * 0.8)), side))
+            qi = toward(p, bev + cj)
+            i_.append(disp((qi[0], qi[1], z_face - side * cj * 0.4), side))
             if detail:
                 qm = (cx + (p[0] - cx) * 0.5, cy + (p[1] - cy) * 0.5)
                 mid.append(disp((qm[0], qm[1], z_face + side * bulge * 0.7), side))
