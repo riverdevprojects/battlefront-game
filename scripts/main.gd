@@ -4,6 +4,7 @@ const Level := preload("res://scripts/level.gd")
 const Temple := preload("res://scripts/temple.gd")
 const Tehran := preload("res://scripts/tehran.gd")
 const Nav := preload("res://scripts/nav.gd")
+const NavLevels := preload("res://scripts/nav_levels.gd")
 const Squad := preload("res://scripts/squad.gd")
 const Droid := preload("res://scripts/droid.gd")
 const Player := preload("res://scripts/player.gd")
@@ -32,11 +33,24 @@ func set_low_graphics(low: bool) -> void:
 	e.ssao_enabled = not low and level.screen_fx
 	e.ssil_enabled = not low and level.screen_fx
 	e.ssr_enabled = not low and level.screen_fx
-	get_viewport().scaling_3d_scale = 0.7 if low else 1.0
+	_fit_render_scale()
 	for l in get_tree().get_nodes_in_group("shadow_lamps"):
 		l.shadow_enabled = not low
 
+## Big Retina screens have far more pixels than the 3D picture needs: cap its height.
+func _fit_render_scale() -> void:
+	# The temple and ramen bar already run well, so they keep full resolution.
+	if map != "tehran":
+		get_viewport().scaling_3d_scale = 0.7 if low_graphics else 1.0
+		return
+	var height := maxf(1.0, get_viewport().get_visible_rect().size.y)
+	if get_viewport() is Window:
+		height = maxf(1.0, (get_viewport() as Window).size.y)
+	get_viewport().scaling_3d_scale = minf(1.0, 1440.0 / height) * (0.7 if low_graphics else 1.0)
+
 func _ready() -> void:
+	get_viewport().size_changed.connect(_fit_render_scale)
+	_fit_render_scale()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_inputs()
 	Fx.world = self
@@ -50,9 +64,13 @@ func _ready() -> void:
 	level.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(level)
 	level.build()
-	nav = Nav.new()
-	nav.size = Vector2i(level.extent / Nav.STEP)
-	nav.build(level.walls, level.props)
+	if level.floors.is_empty():
+		nav = Nav.new()
+		nav.size = Vector2i(level.extent / Nav.STEP)
+		nav.build(level.walls, level.props)
+	else:
+		nav = NavLevels.new()
+		nav.bake(level, level.walls)
 	for w in level.walls:
 		w.changed.connect(func(_w): _nav_dirty = true)
 	squad = Squad.new()

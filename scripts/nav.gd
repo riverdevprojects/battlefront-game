@@ -73,3 +73,12 @@ func flank_path(from: Vector3, to: Vector3, pinned_from: Vector3) -> PackedVecto
 	for c in heavy:
 		grid.set_point_weight_scale(c, 1.0)
 	return out
+
+func walkable(p: Vector3) -> bool:
+	if p.x < 0.5 or p.z < 0.5 or p.x > size.x * STEP - 0.5 or p.z > size.y * STEP - 0.5:
+		return false
+	return not grid.is_point_solid(cell(p))
+
+## p dropped to the floor. Flat maps have just the one.
+func ground(p: Vector3) -> Vector3:
+	return Vector3(p.x, 0, p.z)

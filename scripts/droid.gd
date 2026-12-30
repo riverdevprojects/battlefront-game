@@ -50,6 +50,10 @@ var _legs: Array[Node3D] = []
 var _eye: MeshInstance3D
 var _gun_tip: Node3D
 var _flinch := 0.0
+var _retreated := false
+var _frame := 0
+var _near_shadows := true
+var _meshes: Array = []
 
 # Rig.
 var _hips: Node3D
@@ -105,6 +109,12 @@ func _ready() -> void:
 	_model()
 	Fx.noise.connect(_on_noise)
 	_idle = randf() * 10.0
+	_frame = randi() % 8
+	think = randf() * 0.1
+	floor_snap_length = 0.3
+	_meshes = _body.find_children("*", "MeshInstance3D", true, false)
+	for m in _meshes:
+		m.visibility_range_end = 75.0
 	_animate(0.0)
 
 # --- model -------------------------------------------------------------------------------
@@ -379,13 +389,15 @@ func _on_noise(pos: Vector3, loudness: float, kind: String) -> void:
 	if health <= 0.0 or state in [S.ENGAGE, S.COVER, S.FLANK]:
 		return
 	var d := global_position.distance_to(pos)
+	if d > loudness:
+		return
 	# Walls muffle.
 	var from := pos + Vector3.UP * (0.3 if pos.y < 0.3 else 0.0)
 	if not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, head(), 1)).is_empty():
 		loudness *= 0.6
 	if d > loudness:
 		return
-	var guess := Vector3(pos.x, 0, pos.z)
+	var guess: Vector3 = nav.ground(pos)
 	if kind == "shot" or kind == "boom":
 		guess += Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * d * 0.08
 	if state != S.INVESTIGATE:
@@ -417,8 +429,10 @@ func _physics_process(delta: float) -> void:
 	state_time += delta
 	think -= delta
 	_flinch = maxf(0.0, _flinch - delta * 4.0)
+	var range_to := global_position.distance_to(player.global_position)
 	if think <= 0.0:
-		think = 0.1
+		# Droids far from the fight think less often.
+		think = 0.35 if range_to > 30.0 and state == S.PATROL else 0.1
 		_think()
 	var moving := Vector3.ZERO
 	if path_i < path.size():
@@ -448,8 +462,22 @@ func _physics_process(delta: float) -> void:
 		facing = facing.rotated(Vector3.UP, turned)
 	_turn_rate = lerpf(_turn_rate, turned / maxf(delta, 0.0001), 1.0 - exp(-delta * 10.0))
 	_body.rotation.y = atan2(facing.x, facing.z)
-	_animate(delta)
+	_frame += 1
+	if range_to < 30.0:
+		_animate(delta)
+	elif range_to < 55.0 and _frame % 3 == 0:
+		_animate(delta * 3.0)
+	var shadows: bool = range_to < 22.0 or not squad.crowd()
+	if shadows != _near_shadows:
+		_near_shadows = shadows
+		for m in _meshes:
+			if m != _eye:
+				m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if sees and awareness >= 1.0:
+		if squad.may_fire(self):
+			_shoot(delta)
+	elif state == S.COVER and squad.has_contact() and Fx.clock - squad.last_seen_at < 3.0 and squad.may_fire(self):
+		# Suppressing fire at where you were last seen.
 		_shoot(delta)
 
 func _think() -> void:
@@ -470,14 +498,26 @@ func _think() -> void:
 		S.PATROL:
 			if arrived and state_time > 1.5 and not patrol.is_empty():
 				_patrol_i = (_patrol_i + 1) % patrol.size()
-				go(patrol[_patrol_i])
+				var haunt: Vector3 = squad.old_haunt(global_position)
+				go(haunt if haunt != Vector3.INF else patrol[_patrol_i])
 				state_time = 0.0
 		S.INVESTIGATE:
 			if arrived and state_time > 1.0:
 				_search_left = 3
 				set_state(S.SEARCH)
 		S.ENGAGE:
-			if not sees and state_time > 1.2:
+			squad.flush(self)
+			if sees and player.reloading > 0.0 and health > 60.0 and global_position.distance_to(player.global_position) < 14.0 and squad.may_rush():
+				# You are reloading: push.
+				go(nav.ground(player.global_position))
+				state_time = 0.0
+			elif health < 40.0 and not _retreated:
+				_retreated = true
+				var back := find_cover()
+				if back != Vector3.INF:
+					set_state(S.COVER)
+					go(back)
+			elif not sees and state_time > 1.2:
 				set_state(S.SEARCH)
 				_search_left = 4
 				go(squad.last_known)
@@ -499,6 +539,7 @@ func _think() -> void:
 				set_state(S.SEARCH)
 				_search_left = 2
 		S.SEARCH:
+			squad.flush(self)
 			if arrived and state_time > 1.8:
 				if _search_left <= 0:
 					set_state(S.PATROL)
@@ -507,21 +548,25 @@ func _think() -> void:
 					go(global_position + Vector3(randf_range(-3.5, 3.5), 0, randf_range(-3.5, 3.5)))
 					state_time = 0.0
 
-func find_cover() -> Vector3:
+## Somewhere nearby that the threat cannot see. Holding cover prefers a spot with a way to peek.
+func find_cover(peek := false) -> Vector3:
 	var space := get_world_3d().direct_space_state
 	var threat: Vector3 = squad.last_known + Vector3.UP * 1.5
 	var best := Vector3.INF
 	var best_cost := INF
 	for i in 24:
 		var p := global_position + Vector3(randf_range(1.0, 4.5), 0, 0).rotated(Vector3.UP, randf() * TAU)
-		if p.x < 0.5 or p.z < 0.5 or p.x > nav.size.x * nav.STEP - 0.5 or p.z > nav.size.y * nav.STEP - 0.5 or nav.grid.is_point_solid(nav.cell(p)):
+		if not nav.walkable(p):
 			continue
-		if space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, p + Vector3.UP * 1.3, 1)).is_empty():
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, p + Vector3.UP * 1.0, 1)).is_empty():
 			continue
 		var route: PackedVector3Array = nav.path(global_position, p)
-		if route.is_empty() or nav.cell(route[route.size() - 1]) != nav.cell(p):
+		if route.is_empty() or Vector2(route[route.size() - 1].x - p.x, route[route.size() - 1].z - p.z).length() > 0.4:
 			continue
 		var cost := float(route.size())
+		# Head still clears it: can shoot over the top.
+		if peek and space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, p + Vector3.UP * 1.65, 1)).is_empty():
+			cost -= 8.0
 		if cost < best_cost:
 			best_cost = cost
 			best = p
@@ -537,7 +582,7 @@ func _shoot(delta: float) -> void:
 	shoot_wait = 0.16 if burst_left > 0 else randf_range(0.6, 1.1)
 	_recoil = 1.0
 	var from := _gun_tip.global_position
-	var aim: Vector3 = player.eye() - Vector3.UP * 0.35
+	var aim: Vector3 = player.eye() - Vector3.UP * 0.35 if sees else squad.last_known + Vector3(randf_range(-0.5, 0.5), 1.1, randf_range(-0.5, 0.5))
 	var d := from.distance_to(aim)
 	var moving := Vector2(player.velocity.x, player.velocity.z).length()
 	var chance := clampf(0.85 - d * 0.03 - moving * 0.07 - player.crouch * 0.1 - absf(player.lean) * 0.15, 0.12, 0.8)
@@ -549,7 +594,8 @@ func _shoot(delta: float) -> void:
 		aim += Vector3(randf_range(-0.8, 0.8), randf_range(-0.3, 0.6), randf_range(-0.8, 0.8))
 	var q := PhysicsRayQueryParameters3D.create(from, from + (aim - from) * 1.3, 1 | 2 | 4, [get_rid()])
 	var hit := space.intersect_ray(q)
-	if hit.get("collider") == player:
+	# Suppressing fire is noise and tracers: only a droid that can see you does damage.
+	if sees and hit.get("collider") == player:
 		player.take_damage(7.0)
 	Fx.tracer(from, hit.position if hit else aim, Color(1.0, 0.2, 0.12))
 	Fx.play("blaster", from, -3.0)
@@ -590,6 +636,7 @@ func _die(dir: Vector3) -> void:
 	remove_from_group("droids")
 	destroyed.emit(self)
 	Fx.play("thunk", head(), 4.0)
+	squad.fallen(self, dir)
 	Fx.burst(_neck.global_position, Color(1.0, 0.6, 0.2), 16, 3.0, 0.02, 0.5)
 	Fx.burst(global_position + Vector3.UP * 1.3, Color(0.5, 0.53, 0.5), 14, 3.5, 0.06, 0.9)
 	collision_layer = 0
