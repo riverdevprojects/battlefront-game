@@ -2,14 +2,16 @@ extends Node3D
 
 const Level := preload("res://scripts/level.gd")
 const Temple := preload("res://scripts/temple.gd")
+const Tehran := preload("res://scripts/tehran.gd")
 const Nav := preload("res://scripts/nav.gd")
 const Squad := preload("res://scripts/squad.gd")
 const Droid := preload("res://scripts/droid.gd")
 const Player := preload("res://scripts/player.gd")
 const Hud := preload("res://scripts/hud.gd")
 
-## Which map to load. M swaps them.
-static var map := "temple"
+## Which map to load. M cycles them. Start on one with: godot --path . -- --map=tehran
+const MAPS := ["temple", "ramen", "tehran"]
+static var map := ""
 
 var level
 var nav
@@ -39,7 +41,12 @@ func _ready() -> void:
 	_inputs()
 	Fx.world = self
 	Fx.mask_until = 0.0
-	level = Temple.new() if map == "temple" else Level.new()
+	if map == "":
+		map = "temple"
+		for arg in OS.get_cmdline_user_args():
+			if arg.trim_prefix("--map=") in MAPS:
+				map = arg.trim_prefix("--map=")
+	level = Temple.new() if map == "temple" else (Tehran.new() if map == "tehran" else Level.new())
 	level.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(level)
 	level.build()
@@ -130,7 +137,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("graphics"):
 		set_low_graphics(not low_graphics)
 	if event.is_action_pressed("swap_map"):
-		map = "ramen" if map == "temple" else "temple"
+		map = MAPS[(MAPS.find(map) + 1) % MAPS.size()]
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		get_tree().paused = false
 		get_tree().reload_current_scene()

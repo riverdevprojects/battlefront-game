@@ -40,7 +40,7 @@ func _draw() -> void:
 	if player.blocked and player.alive:
 		_text("Too tight for this gun. Press 4 for the sidearm.", Vector2(c.x, c.y + 70), 20, Color.WHITE, true)
 	if game.show_help:
-		var lines := ["FLOODED TEMPLE: clear out the droids" if game.map == "temple" else "NIGHT SHIFT: clear the ramen bar", "M swaps between the temple and the ramen bar",
+		var lines := [{"temple": "FLOODED TEMPLE: clear out the droids", "ramen": "NIGHT SHIFT: clear the ramen bar", "tehran": "TEHRAN ROOFTOPS: clear the droids"}[game.map], "M changes map",
 			"WASD move    Shift sprint (loud)    Ctrl crouch (quiet)    Space jump", "Slide: Ctrl while sprinting, or Ctrl in the air after a jump",
 			"Q / E lean    Right click aim    Left click fire    R reload",
 			"1 carbine    2 heavy rifle    3 sniper    4 sidearm", "G grenade    F stick breach charge, F again blows it", "",

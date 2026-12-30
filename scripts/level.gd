@@ -13,6 +13,10 @@ var player_spawn := Vector3(6.4, 0.05, 17.0)
 var environment: Environment
 var extent := Vector2(24, 18)
 var screen_fx := true
+## Multi-storey maps only. Walkable areas as {"rect": Rect2 (x, z), "y": height}, and the ways
+## between them (stairs, ramps, planks) as {"a": Vector3, "b": Vector3} foot and head points.
+var floors: Array = []
+var links: Array = []
 var objective := "CLEAR THE RAMEN BAR"
 
 const PUDDLE := """
