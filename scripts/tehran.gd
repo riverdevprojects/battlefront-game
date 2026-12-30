@@ -1,23 +1,1210 @@
 extends "res://scripts/level.gd"
-## "Tehran Rooftops". Stub: the map builder replaces this file's contents.
+## "Tehran Rooftops": a dense south-Tehran neighbourhood at golden hour. Flat brick houses with
+## parapets, courtyards with small blue pools, narrow alleys, and a roofscape linked by steel stairs
+## and planks. The Alborz range stands in the haze to the north, Milad Tower far off to the north-west.
+##
+## Everything architectural is generated here at load time: walls with real arched openings, stair
+## cores, slabs, parapets. Repeated props come from tools/tehrangen.py and Poly Haven (CC0) and are
+## drawn as MultiMeshes. World axes: x runs east, z runs south (north is -z), y is up.
+
+const STOREY := 3.2
+const T := 0.35        # outer brick walls
+const TC := 0.15       # stair core walls
+const CORE_W := 2.3    # stair core: two 1.1 m flights either side of a 0.1 m wall
+const CORE_D := 4.4    # landing 1.3, flights 2.0 (1.6 m rise, 38.7 degrees), half landing 1.1
+const LAND := 1.3
+const FLIGHT := 2.0
+const BOX_H := 2.7     # stairwell box above the roof
+const SURF := preload("res://scripts/tehran_surface.gdshader")
+const SKY_SHADER := preload("res://scripts/tehran_sky.gdshader")
+const FAR := preload("res://scripts/tehran_far.gdshader")
+
+var rng := RandomNumberGenerator.new()
+var _mats := {}
+var _bodies: StaticBody3D
+var _sun_dir := Vector3.ZERO
+
+# --- mesh building ----------------------------------------------------------------------------
+
+class Buf:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var c := PackedColorArray()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var t := PackedFloat32Array()
+
+## Triangles sorted by material key, committed as one multi-surface ArrayMesh. Front faces are
+## wound from the outward normal (Godot draws clockwise faces), so callers never think about order.
+class Geo:
+	var bufs := {}
+	var color := Color.WHITE
+	var base := 0.0  # foot height for the weathering shader (damp at the foot of a wall)
+
+	func buf(key: String) -> Buf:
+		var b: Buf = bufs.get(key)
+		if b == null:
+			b = Buf.new()
+			bufs[key] = b
+		return b
+
+	func tri3(key: String, a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3, ua := Vector2.ZERO, ub := Vector2.ZERO, uc := Vector2.ZERO) -> void:
+		var f := (b - a).cross(c - a)
+		if f.length_squared() < 1e-14:
+			return
+		if f.dot(na + nb + nc) > 0.0:
+			var tv := b
+			b = c
+			c = tv
+			var tn := nb
+			nb = nc
+			nc = tn
+			var tu := ub
+			ub = uc
+			uc = tu
+		var bf := buf(key)
+		bf.v.append(a)
+		bf.v.append(b)
+		bf.v.append(c)
+		bf.n.append(na)
+		bf.n.append(nb)
+		bf.n.append(nc)
+		bf.uv.append(ua)
+		bf.uv.append(ub)
+		bf.uv.append(uc)
+		var e1 := b - a
+		var e2 := c - a
+		var d1 := ub - ua
+		var d2 := uc - ua
+		var r := d1.x * d2.y - d2.x * d1.y
+		var n0 := na
+		var tg := Vector3.RIGHT if absf(n0.x) < 0.9 else Vector3.BACK
+		var w := 1.0
+		if absf(r) > 1e-10:
+			tg = (e1 * d2.y - e2 * d1.y) / r
+			var bt := (e2 * d1.x - e1 * d2.x) / r
+			w = 1.0 if n0.cross(tg).dot(-bt) >= 0.0 else -1.0
+		tg = (tg - n0 * n0.dot(tg)).normalized()
+		for i in 3:
+			bf.c.append(color)
+			bf.uv2.append(Vector2(base, 0.0))
+			bf.t.append(tg.x)
+			bf.t.append(tg.y)
+			bf.t.append(tg.z)
+			bf.t.append(w)
+
+	func tri(key: String, a: Vector3, b: Vector3, c: Vector3, n: Vector3) -> void:
+		tri3(key, a, b, c, n, n, n)
+
+	func quad(key: String, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3) -> void:
+		tri3(key, a, b, c, n, n, n)
+		tri3(key, a, c, d, n, n, n)
+
+	func quad_uv(key: String, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, ua: Vector2, ub: Vector2, uc: Vector2, ud: Vector2) -> void:
+		tri3(key, a, b, c, n, n, n, ua, ub, uc)
+		tri3(key, a, c, d, n, n, n, ua, uc, ud)
+
+	## Axis-aligned box. faces: bit mask +x 1, -x 2, +y 4, -y 8, +z 16, -z 32. keys overrides per face bit.
+	func box(key: String, c: Vector3, s: Vector3, faces := 63, keys := {}) -> void:
+		var h := s * 0.5
+		var p := [c + Vector3(-h.x, -h.y, -h.z), c + Vector3(h.x, -h.y, -h.z), c + Vector3(h.x, h.y, -h.z), c + Vector3(-h.x, h.y, -h.z),
+			c + Vector3(-h.x, -h.y, h.z), c + Vector3(h.x, -h.y, h.z), c + Vector3(h.x, h.y, h.z), c + Vector3(-h.x, h.y, h.z)]
+		var spec := [[1, [1, 5, 6, 2], Vector3.RIGHT], [2, [0, 3, 7, 4], Vector3.LEFT], [4, [3, 2, 6, 7], Vector3.UP],
+			[8, [0, 4, 5, 1], Vector3.DOWN], [16, [4, 7, 6, 5], Vector3.BACK], [32, [0, 1, 2, 3], Vector3.FORWARD]]
+		for f in spec:
+			if faces & f[0]:
+				var q: Array = f[1]
+				quad(keys.get(f[0], key), p[q[0]], p[q[1]], p[q[2]], p[q[3]], f[2])
+
+	## Box in any orientation (xf maps the unit-centred box; size in its own axes).
+	func obox(key: String, xf: Transform3D, s: Vector3, faces := 63) -> void:
+		var h := s * 0.5
+		var p := []
+		for z in [-1.0, 1.0]:
+			for y in [-1.0, 1.0]:
+				for x in [-1.0, 1.0]:
+					p.append(xf * Vector3(x * h.x, y * h.y, z * h.z))
+		# index = xi + 2 yi + 4 zi
+		var bx := xf.basis
+		var spec := [[1, [1, 3, 7, 5], bx.x], [2, [0, 4, 6, 2], -bx.x], [4, [2, 6, 7, 3], bx.y], [8, [0, 1, 5, 4], -bx.y], [16, [4, 5, 7, 6], bx.z], [32, [0, 2, 3, 1], -bx.z]]
+		for f in spec:
+			if faces & f[0]:
+				var q: Array = f[1]
+				quad(key, p[q[0]], p[q[1]], p[q[2]], p[q[3]], (f[2] as Vector3).normalized())
+
+	## Box with chamfered edges and corners (copings, sills, steps, furniture).
+	func bbox(key: String, c: Vector3, s: Vector3, bev: float, xf := Transform3D.IDENTITY) -> void:
+		var h := s * 0.5
+		var b := minf(bev, minf(h.x, minf(h.y, h.z)) * 0.9)
+		var levels := [[-h.y, b], [-h.y + b, 0.0], [h.y - b, 0.0], [h.y, b]]
+		var rings := []
+		for l in levels:
+			var hx: float = h.x - l[1]
+			var hz: float = h.z - l[1]
+			var k: float = minf(b, minf(hx, hz) * 0.9)
+			var y: float = l[0]
+			var ring := [Vector3(hx, y, -hz + k), Vector3(hx, y, hz - k), Vector3(hx - k, y, hz), Vector3(-hx + k, y, hz),
+				Vector3(-hx, y, hz - k), Vector3(-hx, y, -hz + k), Vector3(-hx + k, y, -hz), Vector3(hx - k, y, -hz)]
+			for i in 8:
+				ring[i] = xf * (c + ring[i])
+			rings.append(ring)
+		var mid := xf * c
+		for r in 3:
+			for i in 8:
+				var a: Vector3 = rings[r][i]
+				var bb: Vector3 = rings[r][(i + 1) % 8]
+				var cc: Vector3 = rings[r + 1][(i + 1) % 8]
+				var d: Vector3 = rings[r + 1][i]
+				var n := (cc - a).cross(d - bb)
+				if n.length_squared() < 1e-12:
+					n = (bb - a).cross(d - a)
+				if n.length_squared() < 1e-12:
+					continue
+				n = n.normalized()
+				if n.dot((a + cc) * 0.5 - mid) < 0.0:
+					n = -n
+				quad(key, a, bb, cc, d, n)
+		for r in [0, 3]:
+			var ring: Array = rings[r]
+			var cen := Vector3.ZERO
+			for p in ring:
+				cen += p
+			cen /= 8.0
+			var n := (xf.basis * (Vector3.UP if r == 3 else Vector3.DOWN)).normalized()
+			for i in 8:
+				tri(key, cen, ring[i], ring[(i + 1) % 8], n)
+
+	## Surface of revolution about the vertical through c. prof: (radius, height) from bottom to top.
+	func lathe(key: String, c: Vector3, prof: PackedVector2Array, segs: int, cap := true, phase := 0.0) -> void:
+		for j in prof.size() - 1:
+			var p0 := prof[j]
+			var p1 := prof[j + 1]
+			var n2 := Vector2(p1.y - p0.y, -(p1.x - p0.x)).normalized()
+			for i in segs:
+				var a0 := TAU * i / segs + phase
+				var a1 := TAU * (i + 1) / segs + phase
+				var d0 := Vector3(cos(a0), 0, sin(a0))
+				var d1 := Vector3(cos(a1), 0, sin(a1))
+				var n0 := (d0 * n2.x + Vector3.UP * n2.y).normalized()
+				var n1 := (d1 * n2.x + Vector3.UP * n2.y).normalized()
+				var A := c + d0 * p0.x + Vector3.UP * p0.y
+				var B := c + d1 * p0.x + Vector3.UP * p0.y
+				var C := c + d1 * p1.x + Vector3.UP * p1.y
+				var D := c + d0 * p1.x + Vector3.UP * p1.y
+				tri3(key, A, B, C, n0, n1, n1)
+				tri3(key, A, C, D, n0, n1, n0)
+		if cap and prof[prof.size() - 1].x > 0.001:
+			var top := prof[prof.size() - 1]
+			for i in segs:
+				var a0 := TAU * i / segs + phase
+				var a1 := TAU * (i + 1) / segs + phase
+				tri(key, c + Vector3.UP * top.y, c + Vector3(cos(a0) * top.x, top.y, sin(a0) * top.x), c + Vector3(cos(a1) * top.x, top.y, sin(a1) * top.x), Vector3.UP)
+
+	## Round bar or pipe from a to b.
+	func cyl(key: String, a: Vector3, b: Vector3, r: float, segs := 8, caps := true) -> void:
+		var y := (b - a).normalized()
+		var ref := Vector3.UP if absf(y.y) < 0.9 else Vector3.RIGHT
+		var x := y.cross(ref).normalized()
+		var z := x.cross(y)
+		for i in segs:
+			var a0 := TAU * i / segs
+			var a1 := TAU * (i + 1) / segs
+			var d0 := x * cos(a0) + z * sin(a0)
+			var d1 := x * cos(a1) + z * sin(a1)
+			tri3(key, a + d0 * r, a + d1 * r, b + d1 * r, d0, d1, d1)
+			tri3(key, a + d0 * r, b + d1 * r, b + d0 * r, d0, d1, d0)
+			if caps:
+				tri(key, a, a + d0 * r, a + d1 * r, -y)
+				tri(key, b, b + d0 * r, b + d1 * r, y)
+
+	func commit(mats: Callable) -> ArrayMesh:
+		var mesh := ArrayMesh.new()
+		for key in bufs:
+			var b: Buf = bufs[key]
+			if b.v.is_empty():
+				continue
+			var arr := []
+			arr.resize(Mesh.ARRAY_MAX)
+			arr[Mesh.ARRAY_VERTEX] = b.v
+			arr[Mesh.ARRAY_NORMAL] = b.n
+			arr[Mesh.ARRAY_TANGENT] = b.t
+			arr[Mesh.ARRAY_COLOR] = b.c
+			arr[Mesh.ARRAY_TEX_UV] = b.uv
+			arr[Mesh.ARRAY_TEX_UV2] = b.uv2
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			mesh.surface_set_material(mesh.get_surface_count() - 1, mats.call(key))
+		return mesh
+
+	func triangles() -> int:
+		var t := 0
+		for key in bufs:
+			t += (bufs[key] as Buf).v.size() / 3
+		return t
+
+# --- materials ----------------------------------------------------------------------------------
+
+## name: [texture set, parameters]. Textures are CC0 from Poly Haven (tools/fetch_tehran_assets.py).
+const MATS := {
+	"brick": ["brick", {"scale": 0.5, "normal_depth": 1.4, "antitile": 0.0, "grime": 0.55, "streaks": 0.7, "damp": 0.7, "tint": Color(1.12, 1.02, 0.9), "desat": 0.25}],
+	"brick2": ["brick2", {"scale": 1.0, "normal_depth": 1.3, "antitile": 0.0, "grime": 0.5, "streaks": 0.6, "damp": 0.7, "tint": Color(0.98, 0.92, 0.84), "desat": 0.4}],
+	"plaster": ["plaster", {"scale": 0.45, "normal_depth": 1.2, "grime": 0.7, "streaks": 0.9, "damp": 0.8, "tint": Color(1.0, 0.94, 0.84), "variation": 0.25}],
+	"render": ["concrete", {"scale": 0.3, "normal_depth": 1.0, "grime": 0.8, "streaks": 1.0, "damp": 0.8, "tint": Color(1.05, 0.98, 0.88), "variation": 0.3}],
+	"whitewall": ["whitewall", {"scale": 0.4, "normal_depth": 0.6, "grime": 0.15, "streaks": 0.05, "damp": 0.25, "tint": Color(1.08, 1.03, 0.95), "variation": 0.08}],
+	"ceiling": ["whitewall", {"scale": 0.4, "normal_depth": 0.4, "grime": 0.05, "streaks": 0.0, "damp": 0.0, "tint": Color(1.1, 1.07, 1.0), "variation": 0.05}],
+	"roof": ["roof", {"scale": 0.28, "normal_depth": 1.0, "grime": 0.7, "streaks": 0.0, "damp": 0.0, "tint": Color(0.95, 0.9, 0.84), "variation": 0.3}],
+	"bitumen": ["bitumen", {"scale": 0.35, "normal_depth": 1.2, "grime": 0.4, "streaks": 0.0, "damp": 0.0, "tint": Color(1.0, 0.95, 0.9), "rough_mul": 0.9}],
+	"alley": ["alley", {"scale": 0.25, "normal_depth": 1.0, "grime": 0.5, "streaks": 0.0, "damp": 0.0, "tint": Color(0.92, 0.86, 0.78), "variation": 0.3}],
+	"terrazzo": ["terrazzo", {"scale": 0.6, "normal_depth": 0.5, "grime": 0.15, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.7, "tint": Color(1.0, 0.96, 0.9)}],
+	"tiles": ["tiles", {"scale": 0.8, "normal_depth": 0.8, "grime": 0.3, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.6}],
+	"pooltile": ["tiles", {"scale": 1.2, "normal_depth": 0.8, "grime": 0.25, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.5, "tint": Color(0.35, 0.75, 1.05), "variation": 0.1}],
+	"rust": ["rust", {"scale": 0.6, "normal_depth": 0.8, "grime": 0.2, "streaks": 0.3, "damp": 0.0, "metal": 0.5, "rough_mul": 0.9}],
+	"steel": ["rust", {"scale": 0.8, "normal_depth": 0.6, "grime": 0.2, "streaks": 0.0, "damp": 0.0, "metal": 0.6, "rough_mul": 0.8, "tint": Color(0.36, 0.37, 0.38)}],
+	"corrugated": ["corrugated", {"scale": 0.5, "normal_depth": 1.2, "grime": 0.4, "streaks": 0.5, "damp": 0.0, "metal": 0.5}],
+	"concrete": ["concrete", {"scale": 0.4, "normal_depth": 1.0, "grime": 0.6, "streaks": 0.6, "damp": 0.5, "tint": Color(0.98, 0.95, 0.9)}],
+	"coping": ["concrete", {"scale": 0.7, "normal_depth": 1.3, "grime": 0.8, "streaks": 0.2, "damp": 0.0, "tint": Color(0.92, 0.88, 0.82)}],
+	"paving": ["paving", {"scale": 0.5, "normal_depth": 1.0, "grime": 0.4, "streaks": 0.0, "damp": 0.0, "tint": Color(1.1, 1.0, 0.9)}],
+	"parquet": ["parquet", {"scale": 0.5, "normal_depth": 0.5, "grime": 0.1, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.8}],
+	"wood": ["../wood", {"scale": 0.6, "normal_depth": 1.0, "grime": 0.3, "streaks": 0.2, "damp": 0.0, "tint": Color(0.85, 0.72, 0.6)}],
+	"plank": ["../timber", {"scale": 0.8, "normal_depth": 1.2, "grime": 0.4, "streaks": 0.0, "damp": 0.0, "tint": Color(1.15, 1.0, 0.85)}],
+	"stone": ["../rockface", {"scale": 0.8, "normal_depth": 1.0, "grime": 0.4, "streaks": 0.3, "damp": 0.5, "tint": Color(0.95, 0.88, 0.78)}],
+}
+
+func _mat(key: String) -> Material:
+	if _mats.has(key):
+		return _mats[key]
+	var m: Material
+	if MATS.has(key):
+		var spec: Array = MATS[key]
+		var sm := ShaderMaterial.new()
+		sm.shader = SURF
+		var base := "res://assets/textures/tehran/%s_%s.jpg"
+		for k in ["albedo", "normal", "rough"]:
+			var kind: String = {"albedo": "color", "normal": "normal", "rough": "rough"}[k]
+			sm.set_shader_parameter(k + "_tex", load(base % [spec[0], kind]))
+		for p in spec[1]:
+			sm.set_shader_parameter(p, spec[1][p])
+		m = sm
+	else:
+		match key:
+			"darkglass":
+				var g := StandardMaterial3D.new()
+				g.albedo_color = Color(0.05, 0.055, 0.06)
+				g.roughness = 0.12
+				g.metallic = 0.4
+				m = g
+			"void":
+				var v := StandardMaterial3D.new()
+				v.albedo_color = Color(0.02, 0.018, 0.016)
+				v.roughness = 1.0
+				m = v
+			_:
+				var d := StandardMaterial3D.new()
+				d.albedo_color = Color(1, 0, 1)
+				m = d
+	_mats[key] = m
+	return m
+
+func _commit(g: Geo, name: String, shadows := true, vis_end := 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = name
+	mi.mesh = g.commit(_mat)
+	if not shadows:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if vis_end > 0.0:
+		mi.visibility_range_end = vis_end
+		mi.visibility_range_end_margin = vis_end * 0.1
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	add_child(mi)
+	return mi
+
+# --- collision and nav data ---------------------------------------------------------------------
+
+func _shape(size: Vector3, pos: Vector3, basis := Basis.IDENTITY) -> void:
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	cs.transform = Transform3D(basis, pos)
+	_bodies.add_child(cs)
+
+## A ground-floor blocker for the droids' path grid.
+func _prop(r: Rect2) -> void:
+	if r.size.x > 0.01 and r.size.y > 0.01:
+		props.append(r)
+
+func _floor(r: Rect2, y: float) -> void:
+	if r.size.x > 0.05 and r.size.y > 0.05:
+		floors.append({"rect": r, "y": snappedf(y, 0.001)})
+
+func _link(a: Vector3, b: Vector3) -> void:
+	links.append({"a": a, "b": b})
+
+static func _rect(a: Vector3, b: Vector3) -> Rect2:
+	return Rect2(minf(a.x, b.x), minf(a.z, b.z), absf(a.x - b.x), absf(a.z - b.z))
+
+# --- walls with openings ------------------------------------------------------------------------
+
+## Opening in a wall: u range along the wall, bottom height, spring height and arch kind
+## ("flat", "round", "pointed"). Heights are relative to the wall's base.
+static func _op(u0: float, u1: float, lo: float, spring: float, arch := "round") -> Dictionary:
+	return {"u0": u0, "u1": u1, "lo": lo, "sp": spring, "arch": arch}
+
+static func _op_top(o: Dictionary, u: float) -> float:
+	var w: float = o.u1 - o.u0
+	match o.arch:
+		"round":
+			var c: float = (o.u0 + o.u1) * 0.5
+			var r := w * 0.5
+			return o.sp + sqrt(maxf(0.0, r * r - (u - c) * (u - c)))
+		"pointed":
+			var R := w * 0.62
+			var cc: float = (o.u0 + R) if u <= (o.u0 + o.u1) * 0.5 else (o.u1 - R)
+			return o.sp + sqrt(maxf(0.0, R * R - (u - cc) * (u - cc)))
+		"seg":
+			var c2: float = (o.u0 + o.u1) * 0.5
+			var rise := w * 0.16
+			var R2 := (w * w * 0.25 + rise * rise) / (2.0 * rise)
+			return o.sp + rise - R2 + sqrt(maxf(0.0, R2 * R2 - (u - c2) * (u - c2)))
+	return o.sp
+
+static func _op_apex(o: Dictionary) -> float:
+	return _op_top(o, (o.u0 + o.u1) * 0.5)
+
+static func _arch_samples(o: Dictionary) -> Array:
+	var out := []
+	if o.arch == "flat":
+		return out
+	var n := 12 if o.arch != "seg" else 6
+	for i in range(1, n):
+		out.append(lerpf(o.u0, o.u1, float(i) / n))
+	return out
+
+## A straight wall from a to b (plan points), from y0 up h, thickness t, with `out` the unit normal of
+## the exterior face. Openings are cut right through (or, with fake, recessed to a dark back panel).
+## caps: bit 1 end cap at a, bit 2 at b, bit 4 top cap. solid: add collision. ground: add nav props.
+func _wallmesh(g: Geo, a: Vector2, b: Vector2, y0: float, h: float, t: float, out: Vector2, ext: String, inn: String,
+		ops: Array = [], caps := 4, solid := true, fake := false, ground := false) -> void:
+	var L := a.distance_to(b)
+	if L < 0.01 or h < 0.01:
+		return
+	var d := (b - a) / L
+	var d3 := Vector3(d.x, 0, d.y)
+	var o3 := Vector3(out.x, 0, out.y)
+	var recess := 0.16
+	var P := func(u: float, y: float, side: float) -> Vector3:
+		return Vector3(a.x + d.x * u + out.x * side * t * 0.5, y0 + y, a.y + d.y * u + out.y * side * t * 0.5)
+	var cuts := [0.0, L]
+	var used := []
+	for o in ops:
+		if o.u1 <= 0.0 or o.u0 >= L or o.lo >= h:
+			continue
+		var oo: Dictionary = o.duplicate()
+		oo.u0 = clampf(oo.u0, 0.0, L)
+		oo.u1 = clampf(oo.u1, 0.0, L)
+		used.append(oo)
+		cuts.append(oo.u0)
+		cuts.append(oo.u1)
+	cuts.sort()
+	var uniq := []
+	for c in cuts:
+		if uniq.is_empty() or c - uniq[uniq.size() - 1] > 0.005:
+			uniq.append(c)
+	g.base = y0
+	var back := -1.0 if not fake else 1.0 - 2.0 * recess / t  # where the reveal stops
+	for i in uniq.size() - 1:
+		var ua: float = uniq[i]
+		var ub: float = uniq[i + 1]
+		var here := []
+		for o in used:
+			if o.u0 <= ua + 0.001 and o.u1 >= ub - 0.001:
+				here.append(o)
+		here.sort_custom(func(p, q): return p.lo < q.lo)
+		var us := [ua, ub]
+		for o in here:
+			for s in _arch_samples(o):
+				if s > ua + 0.002 and s < ub - 0.002:
+					us.append(s)
+		us.sort()
+		# Solid bands between openings, bottom to top.
+		for k in here.size() + 1:
+			var lo_f := func(u: float) -> float: return 0.0
+			if k > 0:
+				var below: Dictionary = here[k - 1]
+				lo_f = func(u: float) -> float: return minf(_op_top(below, u), h)
+			var up_v: float = h if k == here.size() else here[k].lo
+			var lo_max := 0.0
+			for j in us.size() - 1:
+				var u0: float = us[j]
+				var u1: float = us[j + 1]
+				var l0: float = lo_f.call(u0)
+				var l1: float = lo_f.call(u1)
+				lo_max = maxf(lo_max, maxf(l0, l1))
+				if up_v <= maxf(l0, l1) - 0.001:
+					continue
+				g.quad(ext, P.call(u0, l0, 1.0), P.call(u1, l1, 1.0), P.call(u1, up_v, 1.0), P.call(u0, up_v, 1.0), o3)
+				if not fake:
+					g.quad(inn, P.call(u0, l0, -1.0), P.call(u1, l1, -1.0), P.call(u1, up_v, -1.0), P.call(u0, up_v, -1.0), -o3)
+			if solid and not fake and up_v - lo_max > 0.02:
+				var cen: Vector3 = (P.call((ua + ub) * 0.5, (lo_max + up_v) * 0.5, 1.0) + P.call((ua + ub) * 0.5, (lo_max + up_v) * 0.5, -1.0)) * 0.5
+				var sz := Vector3(ub - ua, up_v - lo_max, t)
+				_shape(sz, cen, Basis(d3, Vector3.UP, d3.cross(Vector3.UP)))
+				if ground and lo_max < 0.05 and y0 < 0.05:
+					var pa: Vector3 = P.call(ua, 0.0, 1.0)
+					var pb: Vector3 = P.call(ub, 0.0, -1.0)
+					_prop(_rect(pa, pb))
+		# Reveals of each opening in this strip.
+		for o in here:
+			var lo: float = o.lo
+			if lo > 0.001:
+				g.quad(ext, P.call(ua, lo, 1.0), P.call(ub, lo, 1.0), P.call(ub, lo, back), P.call(ua, lo, back), Vector3.UP)
+			if absf(ua - o.u0) < 0.002:
+				var top := minf(_op_top(o, ua), h)
+				g.quad(ext, P.call(ua, lo, 1.0), P.call(ua, top, 1.0), P.call(ua, top, back), P.call(ua, lo, back), d3)
+			if absf(ub - o.u1) < 0.002:
+				var top2 := minf(_op_top(o, ub), h)
+				g.quad(ext, P.call(ub, lo, 1.0), P.call(ub, top2, 1.0), P.call(ub, top2, back), P.call(ub, lo, back), -d3)
+			for j in us.size() - 1:
+				var u0: float = us[j]
+				var u1: float = us[j + 1]
+				var y0t := minf(_op_top(o, u0), h)
+				var y1t := minf(_op_top(o, u1), h)
+				if y0t >= h - 0.001 and y1t >= h - 0.001:
+					continue
+				var n2 := Vector2(y1t - y0t, -(u1 - u0)).normalized()
+				var nn := (d3 * n2.x + Vector3.UP * n2.y).normalized()
+				g.quad(ext, P.call(u0, y0t, 1.0), P.call(u1, y1t, 1.0), P.call(u1, y1t, back), P.call(u0, y0t, back), nn)
+				if fake:
+					g.quad("darkglass", P.call(u0, lo, back), P.call(u1, lo, back), P.call(u1, y1t, back), P.call(u0, y0t, back), o3)
+	if caps & 1:
+		_wall_cap(g, ext, P, 0.0, h, -d3, ops)
+	if caps & 2:
+		_wall_cap(g, ext, P, L, h, d3, ops)
+	if caps & 4:
+		g.quad(ext, P.call(0.0, h, 1.0), P.call(L, h, 1.0), P.call(L, h, -1.0), P.call(0.0, h, -1.0), Vector3.UP)
+	if solid and fake:
+		var cen2: Vector3 = (P.call(L * 0.5, h * 0.5, 1.0) + P.call(L * 0.5, h * 0.5, -1.0)) * 0.5
+		_shape(Vector3(L, h, t), cen2, Basis(d3, Vector3.UP, d3.cross(Vector3.UP)))
+
+func _wall_cap(g: Geo, key: String, P: Callable, u: float, h: float, n: Vector3, ops: Array) -> void:
+	g.quad(key, P.call(u, 0.0, 1.0), P.call(u, 0.0, -1.0), P.call(u, h, -1.0), P.call(u, h, 1.0), n)
+
+# --- buildings ------------------------------------------------------------------------------------
+
+## The neighbourhood. r: footprint (x, z, width, depth); n: storeys; enter: walk-in house with a stair
+## core at `core` [corner, depth axis]; win: side -> lowest storey with windows; doors: [side, centre,
+## width] on the ground floor (centre in world x for n/s sides, world z for e/w); gaps: parapet
+## gaps [side, from, to] where planks and stairs cross.
+var BUILDINGS := [
+	{"id": "B1", "r": Rect2(0, 0, 10, 11), "n": 3, "enter": true, "core": ["nw", "z"], "mat": "brick", "win": {"s": 0, "e": 2},
+		"doors": [["s", 5.0, 1.3]], "gaps": [["e", 6.9, 8.1]], "arch": "round"},
+	{"id": "B2", "r": Rect2(10, 0, 10, 12), "n": 2, "enter": true, "core": ["nw", "z"], "mat": "brick2", "win": {"s": 0},
+		"doors": [["s", 15.6, 1.3]], "gaps": [["w", 6.9, 8.1], ["e", 8.9, 10.1], ["s", 11.4, 12.6]], "arch": "pointed"},
+	{"id": "B3", "r": Rect2(20, 6, 10, 16), "n": 3, "enter": true, "core": ["ne", "z"], "mat": "brick", "win": {"s": 0, "e": 0, "n": 0, "w": 2},
+		"doors": [["s", 24.0, 1.3], ["e", 17.0, 1.3]], "gaps": [["w", 8.9, 10.1], ["e", 14.4, 15.6], ["s", 24.4, 25.6]], "arch": "round"},
+	{"id": "B4", "r": Rect2(33, 8, 10, 14), "n": 3, "enter": true, "core": ["se", "z"], "mat": "brick2", "win": {"w": 0, "s": 0, "n": 0, "e": 2},
+		"doors": [["w", 12.0, 1.3], ["s", 41.5, 1.3]], "gaps": [["w", 14.4, 15.6], ["s", 36.4, 37.6], ["e", 9.4, 10.6]], "arch": "seg"},
+	{"id": "B5", "r": Rect2(43, 0, 10, 12), "n": 2, "enter": true, "core": ["ne", "z"], "mat": "brick", "win": {"s": 0},
+		"doors": [["s", 46.0, 1.3]], "gaps": [["w", 9.4, 10.6], ["e", 7.9, 9.1]], "arch": "pointed"},
+	{"id": "B6", "r": Rect2(53, 0, 11, 22), "n": 3, "enter": false, "mat": "render", "win": {"s": 0, "w": 0},
+		"doors": [["s", 58.0, 1.4]], "gaps": [["w", 7.9, 9.1], ["s", 56.4, 57.6]], "arch": "flat"},
+	{"id": "B7", "r": Rect2(0, 25.5, 10, 11), "n": 2, "enter": true, "core": ["sw", "z"], "mat": "brick2", "win": {"n": 0, "s": 0},
+		"doors": [["n", 6.0, 1.3], ["s", 5.6, 1.3]], "gaps": [["e", 29.0, 30.2], ["s", 8.4, 9.6]], "arch": "round"},
+	{"id": "B8", "r": Rect2(10, 25.5, 10, 11.5), "n": 2, "enter": true, "core": ["se", "z"], "mat": "brick", "win": {"n": 0, "s": 0},
+		"doors": [["n", 14.0, 1.3], ["s", 13.0, 1.3]], "gaps": [["w", 29.0, 30.2], ["e", 30.4, 31.6]], "arch": "pointed"},
+	{"id": "B9", "r": Rect2(20, 25.5, 10, 13), "n": 3, "enter": true, "core": ["sw", "z"], "mat": "brick2", "win": {"n": 0, "e": 0, "s": 0, "w": 2},
+		"doors": [["n", 26.0, 1.3], ["e", 33.0, 1.3]], "gaps": [["w", 30.4, 31.6], ["n", 24.4, 25.6], ["e", 29.4, 30.6]], "arch": "round"},
+	{"id": "B10", "r": Rect2(33, 25.5, 14, 11.5), "n": 3, "enter": true, "core": ["sw", "z"], "mat": "brick", "win": {"w": 0, "n": 0, "e": 0, "s": 0},
+		"doors": [["n", 41.0, 1.4], ["w", 29.5, 1.3]], "gaps": [["n", 36.4, 37.6], ["w", 29.4, 30.6], ["e", 30.4, 31.6]], "arch": "seg"},
+	{"id": "B11", "r": Rect2(49.5, 25.5, 14.5, 11), "n": 3, "enter": true, "core": ["ne", "z"], "mat": "brick2", "win": {"w": 0, "n": 0, "s": 0},
+		"doors": [["w", 33.0, 1.3], ["n", 54.0, 1.4]], "gaps": [["w", 30.4, 31.6], ["n", 56.4, 57.6]], "arch": "pointed"},
+	{"id": "W1", "r": Rect2(33, 42, 16.5, 6), "n": 1, "enter": false, "mat": "render", "win": {}, "par": 0.7,
+		"doors": [], "gaps": [["n", 39.4, 40.6]], "arch": "flat"},
+	{"id": "SHED", "r": Rect2(10.6, 13.0, 3.0, 5.0), "n": 1, "h": 2.7, "enter": false, "mat": "render", "win": {}, "par": 0.35,
+		"doors": [], "gaps": [["s", 11.4, 12.6], ["n", 11.4, 12.6]], "arch": "flat"},
+]
+
+## Corner frame of a stair core: origin at the inner corner, U across the core, W along the flights.
+func _core_frame(bd: Dictionary) -> Dictionary:
+	var r: Rect2 = bd.r
+	var corner: String = bd.core[0]
+	var cx := r.position.x if corner.ends_with("w") else r.end.x
+	var cz := r.position.y if corner.begins_with("n") else r.end.y
+	var sx := 1.0 if corner.ends_with("w") else -1.0
+	var sz := 1.0 if corner.begins_with("n") else -1.0
+	var U := Vector3(sx, 0, 0)
+	var W := Vector3(0, 0, sz)
+	if bd.core[1] == "x":
+		U = Vector3(0, 0, sz)
+		W = Vector3(sx, 0, 0)
+	var o := Vector3(cx + sx * T, 0, cz + sz * T)
+	var iw := (r.size.x if absf(U.x) > 0.5 else r.size.y) - 2.0 * T
+	var id := (r.size.y if absf(W.z) > 0.5 else r.size.x) - 2.0 * T
+	return {"o": o, "U": U, "W": W, "iw": iw, "id": id, "cx": cx, "cz": cz, "sx": sx, "sz": sz}
+
+static func _cp(f: Dictionary, u: float, y: float, w: float) -> Vector3:
+	return f.o + f.U * u + f.W * w + Vector3(0, y, 0)
+
+static func _crect(f: Dictionary, u0: float, w0: float, u1: float, w1: float) -> Rect2:
+	return _rect(_cp(f, u0, 0, w0), _cp(f, u1, 0, w1))
+
+## Box spanning a core-frame rectangle, from y0 to y1.
+func _cbox(g: Geo, f: Dictionary, key: String, u0: float, w0: float, u1: float, w1: float, y0: float, y1: float, faces := 63, keys := {}) -> void:
+	var r := _crect(f, u0, w0, u1, w1)
+	g.box(key, Vector3(r.get_center().x, (y0 + y1) * 0.5, r.get_center().y), Vector3(r.size.x, y1 - y0, r.size.y), faces, keys)
+
+func _side_of(f: Dictionary, axis: Vector3) -> String:
+	if absf(axis.x) > 0.5:
+		return "w" if f.sx > 0 else "e"
+	return "n" if f.sz > 0 else "s"
+
+## The wall along one side of a building: plan points, outward normal, and where world coordinate c
+## along the side sits on the wall.
+func _side_wall(r: Rect2, side: String) -> Dictionary:
+	var x0 := r.position.x
+	var x1 := r.end.x
+	var z0 := r.position.y
+	var z1 := r.end.y
+	match side:
+		"n": return {"a": Vector2(x0, z0 + T * 0.5), "b": Vector2(x1, z0 + T * 0.5), "out": Vector2(0, -1), "start": x0, "caps": 3}
+		"s": return {"a": Vector2(x0, z1 - T * 0.5), "b": Vector2(x1, z1 - T * 0.5), "out": Vector2(0, 1), "start": x0, "caps": 3}
+		"w": return {"a": Vector2(x0 + T * 0.5, z0 + T), "b": Vector2(x0 + T * 0.5, z1 - T), "out": Vector2(-1, 0), "start": z0 + T, "caps": 0}
+	return {"a": Vector2(x1 - T * 0.5, z0 + T), "b": Vector2(x1 - T * 0.5, z1 - T), "out": Vector2(1, 0), "start": z0 + T, "caps": 0}
+
+func _building(bd: Dictionary) -> void:
+	var r: Rect2 = bd.r
+	var n: int = bd.n
+	var H: float = bd.get("h", n * STOREY)
+	var enter: bool = bd.enter
+	var par: float = bd.get("par", 1.0)
+	var ext: String = bd.mat
+	var g := Geo.new()
+	var tint := Color.from_hsv(0.07 + rng.randf_range(-0.02, 0.02), rng.randf_range(0.0, 0.12), rng.randf_range(0.9, 1.05))
+	g.color = tint
+	var f := _core_frame(bd) if enter else {}
+	# Ranges along each side taken by the stair core (and its box on the roof).
+	var core_span := {}
+	if enter:
+		var s_w0 := _side_of(f, f.W)   # the wall at w = 0
+		var s_u0 := _side_of(f, f.U)   # the wall at u = 0, along which the flights run
+		var along_w0: float = f.cx if s_w0 in ["n", "s"] else f.cz
+		var dir_w0: float = f.sx if s_w0 in ["n", "s"] else f.sz
+		var along_u0: float = f.cz if s_u0 in ["w", "e"] else f.cx
+		var dir_u0: float = f.sz if s_u0 in ["w", "e"] else f.sx
+		core_span[s_w0] = [minf(along_w0, along_w0 + dir_w0 * (T + CORE_W + TC)), maxf(along_w0, along_w0 + dir_w0 * (T + CORE_W + TC))]
+		core_span[s_u0] = [minf(along_u0, along_u0 + dir_u0 * (T + CORE_D + TC)), maxf(along_u0, along_u0 + dir_u0 * (T + CORE_D + TC))]
+		f["s_u0"] = s_u0
+		f["s_w0"] = s_w0
+	for side in ["n", "s", "w", "e"]:
+		var sw := _side_wall(r, side)
+		var start: float = sw.start
+		var length: float = (sw.a as Vector2).distance_to(sw.b)
+		var ops := []
+		var doors: Array = bd.doors.filter(func(dd): return dd[0] == side)
+		for dd in doors:
+			var c: float = dd[1] - start
+			ops.append(_op(c - dd[2] * 0.5, c + dd[2] * 0.5, 0.0, 2.25, "round" if bd.arch != "flat" else "flat"))
+		var win: Dictionary = bd.win
+		if win.has(side):
+			var lo_c := start + 0.7 if side in ["n", "s"] else start + 0.35
+			var hi_c := start + length - 0.7 if side in ["n", "s"] else start + length - 0.35
+			var ranges := [[lo_c, hi_c]]
+			if core_span.has(side):
+				var cs: Array = core_span[side]
+				ranges = [[lo_c, cs[0] - 0.5], [cs[1] + 0.5, hi_c]]
+			for rg in ranges:
+				var span: float = rg[1] - rg[0]
+				if span < 1.4:
+					continue
+				var count := maxi(1, int((span + 0.6) / 2.9))
+				for i in count:
+					var c: float = rg[0] + span * (i + 0.5) / count - start
+					var w := 1.2 if span / count > 2.2 else 1.0
+					for k in range(win[side], n):
+						var lo := k * STOREY + (1.15 if k == 0 else 0.95)
+						var ok := true
+						for o in ops:
+							if o.lo < 0.01 and absf((o.u0 + o.u1) * 0.5 - c) < (o.u1 - o.u0) * 0.5 + w * 0.5 + 0.3 and k == 0:
+								ok = false
+						if ok:
+							ops.append(_op(c - w * 0.5, c + w * 0.5, lo, k * STOREY + 2.05, bd.arch))
+		# Tall narrow stair windows at the half landings.
+		if enter and side == f.s_u0:
+			var wc: float = (f.cz if side in ["w", "e"] else f.cx) + (f.sz if side in ["w", "e"] else f.sx) * (T + LAND + FLIGHT + 0.55)
+			for k in n:
+				var base_y := k * STOREY + 1.6
+				ops.append(_op(wc - start - 0.35, wc - start + 0.35, base_y + 0.85, base_y + 1.75, "round" if bd.arch != "flat" else "flat"))
+		_wallmesh(g, sw.a, sw.b, 0.0, H, T, sw.out, ext, "whitewall" if enter else ext, ops, sw.caps | 4, true, not enter, enter)
+		if not enter:
+			# Ground props for a solid block: the whole wall line.
+			var pa := Vector3(sw.a.x, 0, sw.a.y) + Vector3(sw.out.x, 0, sw.out.y) * T * 0.5
+			var pb := Vector3(sw.b.x, 0, sw.b.y) - Vector3(sw.out.x, 0, sw.out.y) * T * 0.5
+			_prop(_rect(pa, pb))
+		# Parapet (or stairwell box walls) above the roof.
+		var pieces := [[start - (T if side in ["w", "e"] else 0.0), start + length + (T if side in ["w", "e"] else 0.0), par]]
+		if side in ["w", "e"]:
+			pieces = [[start, start + length, par]]
+		if core_span.has(side):
+			var cs2: Array = core_span[side]
+			var nxt := []
+			for p in pieces:
+				if cs2[0] > p[0]:
+					nxt.append([p[0], minf(p[1], cs2[0]), par])
+				if cs2[1] < p[1]:
+					nxt.append([maxf(p[0], cs2[1]), p[1], par])
+				nxt.append([maxf(p[0], cs2[0]), minf(p[1], cs2[1]), BOX_H])
+			pieces = nxt
+		for gp in bd.gaps.filter(func(x): return x[0] == side):
+			var nxt2 := []
+			for p in pieces:
+				if p[2] > par + 0.01 or gp[2] <= p[0] or gp[1] >= p[1]:
+					nxt2.append(p)
+					continue
+				if gp[1] > p[0]:
+					nxt2.append([p[0], gp[1], p[2]])
+				if gp[2] < p[1]:
+					nxt2.append([gp[2], p[1], p[2]])
+			pieces = nxt2
+		for p in pieces:
+			if p[1] - p[0] < 0.05:
+				continue
+			var d2: Vector2 = ((sw.b as Vector2) - (sw.a as Vector2)).normalized()
+			var pa2: Vector2 = sw.a + d2 * (p[0] - start)
+			var pb2: Vector2 = sw.a + d2 * (p[1] - start)
+			var tall: bool = p[2] > par + 0.01
+			var box_ops := []
+			_wallmesh(g, pa2, pb2, H, p[2], T, sw.out, ext, "plaster" if not tall else "whitewall", box_ops, 7, true)
+			if not tall:
+				# Coping along the parapet top.
+				var mid: Vector2 = (pa2 + pb2) * 0.5
+				var lenp := pa2.distance_to(pb2)
+				var sz := Vector3(lenp + 0.06, 0.07, T + 0.08) if absf(d2.x) > 0.5 else Vector3(T + 0.08, 0.07, lenp + 0.06)
+				g.bbox("coping", Vector3(mid.x, H + p[2] + 0.035, mid.y), sz, 0.02)
+	# Roof slab and floors.
+	if enter:
+		_core(g, bd, f, H)
+		var rects := [_crect(f, CORE_W + TC, 0.0, f.iw, f.id), _crect(f, 0.0, CORE_D + TC, CORE_W + TC, f.id)]
+		for k in range(0, n + 1):
+			var y := k * STOREY
+			for rr in rects:
+				var rc: Rect2 = rr
+				if k == 0:
+					g.base = 0.0
+					g.box("terrazzo" if (rc.size.x * rc.size.y) > 12.0 else "parquet", Vector3(rc.get_center().x, 0.005, rc.get_center().y), Vector3(rc.size.x, 0.01, rc.size.y), 4)
+					continue
+				var top_key := "roof" if k == n else "terrazzo"
+				g.base = y
+				g.box("ceiling", Vector3(rc.get_center().x, y - 0.11, rc.get_center().y), Vector3(rc.size.x, 0.22, rc.size.y), 63, {4: top_key})
+				_shape(Vector3(rc.size.x, 0.22, rc.size.y), Vector3(rc.get_center().x, y - 0.11, rc.get_center().y))
+				_floor(rc, y)
+	else:
+		var inner := Rect2(r.position + Vector2(T, T), r.size - Vector2(2 * T, 2 * T))
+		g.box("roof", Vector3(inner.get_center().x, H - 0.11, inner.get_center().y), Vector3(inner.size.x, 0.22, inner.size.y), 4)
+		_shape(Vector3(r.size.x, H, r.size.y), Vector3(r.get_center().x, H * 0.5, r.get_center().y))
+		_floor(inner, H)
+	var mi := _commit(g, bd.id)
+	bd["mesh"] = mi
+	bd["H"] = H
+	bd["frame"] = f
+
+## Dog-leg stair core: per storey a landing, a flight up 1.6 m to the half landing, a flight back up
+## to the next landing. Continues to a box on the roof. Invisible ramps under every flight.
+func _core(g: Geo, bd: Dictionary, f: Dictionary, H: float) -> void:
+	var n: int = bd.n
+	var top := H + BOX_H
+	# Walls round the core: the side wall (with a door at each landing) and the back wall.
+	var side_a := _cp(f, CORE_W + TC * 0.5, 0, 0.0)
+	var side_b := _cp(f, CORE_W + TC * 0.5, 0, CORE_D + TC)
+	var back_a := _cp(f, 0.0, 0, CORE_D + TC * 0.5)
+	var back_b := _cp(f, CORE_W, 0, CORE_D + TC * 0.5)
+	var out_side := Vector2(f.U.x, f.U.z)
+	var out_back := Vector2(f.W.x, f.W.z)
+	var doors := []
+	for k in n + 1:
+		doors.append(_op(0.1, LAND - 0.05, k * STOREY, k * STOREY + 2.15, "flat"))
+	var lower := doors.filter(func(o): return o.lo < H - 0.1)
+	_wallmesh(g, Vector2(side_a.x, side_a.z), Vector2(side_b.x, side_b.z), 0.0, H, TC, out_side, "whitewall", "whitewall", lower, 0, true, false, true)
+	_wallmesh(g, Vector2(back_a.x, back_a.z), Vector2(back_b.x, back_b.z), 0.0, H, TC, out_back, "whitewall", "whitewall", [], 0, true, false, true)
+	var roof_door := [_op(0.1, LAND - 0.05, 0.0, 2.15, "flat")]
+	_wallmesh(g, Vector2(side_a.x, side_a.z), Vector2(side_b.x, side_b.z), H, BOX_H, TC, out_side, "plaster", "whitewall", roof_door, 6, true)
+	_wallmesh(g, Vector2(back_a.x, back_a.z), Vector2(back_b.x, back_b.z), H, BOX_H, TC, out_back, "plaster", "whitewall", [], 6, true)
+	# Box roof with a lip.
+	g.base = top
+	_cbox(g, f, "ceiling", -T, -T, CORE_W + TC + 0.06, CORE_D + TC + 0.06, top, top + 0.2, 63, {4: "bitumen"})
+	_shape_c(f, -T, -T, CORE_W + TC, CORE_D + TC, top, top + 0.2)
+	# Ground floor: the flights and half landing block the path grid; the landing stays open.
+	_prop(_crect(f, 0.0, LAND, CORE_W, CORE_D))
+	# Wall between the flights.
+	g.base = 0.0
+	_cbox(g, f, "whitewall", 1.1, LAND, 1.2, LAND + FLIGHT, 0.0, H)
+	_shape_c(f, 1.1, LAND, 1.2, LAND + FLIGHT, 0.0, H)
+	_prop(_crect(f, 1.1, LAND, 1.2, LAND + FLIGHT))
+	var steps := 9
+	var rise := 1.6 / steps
+	var tread := FLIGHT / steps
+	for k in n + 1:
+		var y := k * STOREY
+		if k > 0:
+			g.base = y
+			_cbox(g, f, "ceiling", 0.0, 0.0, CORE_W, LAND, y - 0.2, y, 63, {4: "terrazzo"})
+			_shape_c(f, 0.0, 0.0, CORE_W, LAND, y - 0.2, y)
+			_floor(_crect(f, 0.0, 0.0, CORE_W, LAND), y)
+			# Doorway through the side wall into the rooms (or out onto the roof).
+			_floor(_crect(f, CORE_W, 0.1, CORE_W + TC, LAND - 0.05), y)
+		if k == n:
+			break
+		var ym := y + 1.6
+		g.base = ym
+		_cbox(g, f, "ceiling", 0.0, LAND + FLIGHT, CORE_W, CORE_D, ym - 0.2, ym, 63, {4: "terrazzo"})
+		_shape_c(f, 0.0, LAND + FLIGHT, CORE_W, CORE_D, ym - 0.2, ym)
+		_floor(_crect(f, 0.0, LAND + FLIGHT, CORE_W, CORE_D), ym)
+		# Flight A up the first strip, flight B back up the second.
+		for fl in 2:
+			var u0 := 0.0 if fl == 0 else 1.2
+			var u1 := 1.1 if fl == 0 else CORE_W
+			var yb := y if fl == 0 else ym
+			for i in steps:
+				var wa := LAND + i * tread if fl == 0 else LAND + FLIGHT - (i + 1) * tread
+				var wb := wa + tread
+				var yt := yb + (i + 1) * rise
+				g.base = yb
+				_cbox(g, f, "terrazzo", u0, wa, u1, wb, yt - rise - 0.16, yt, 63 - 8)
+			# Soffit under the flight.
+			var s0 := _cp(f, (u0 + u1) * 0.5, yb - 0.1, LAND if fl == 0 else LAND + FLIGHT)
+			var s1 := _cp(f, (u0 + u1) * 0.5, yb + 1.6 - 0.1, LAND + FLIGHT if fl == 0 else LAND)
+			_ramp_box(g, "ceiling", s0, s1, f.U, u1 - u0, 0.12, false)
+			# Invisible ramp the feet actually walk on.
+			var r0 := _cp(f, (u0 + u1) * 0.5, yb, LAND if fl == 0 else LAND + FLIGHT)
+			var r1 := _cp(f, (u0 + u1) * 0.5, yb + 1.6, LAND + FLIGHT if fl == 0 else LAND)
+			_ramp_box(null, "", r0, r1, f.U, u1 - u0, 0.1, true)
+			var uc := (u0 + u1) * 0.5
+			if fl == 0:
+				_link(_cp(f, uc, y, 0.6), _cp(f, uc, ym, LAND + FLIGHT + 0.55))
+			else:
+				_link(_cp(f, uc, ym, LAND + FLIGHT + 0.55), _cp(f, uc, y + STOREY, 0.6))
+
+func _shape_c(f: Dictionary, u0: float, w0: float, u1: float, w1: float, y0: float, y1: float) -> void:
+	var r := _crect(f, u0, w0, u1, w1)
+	_shape(Vector3(r.size.x, y1 - y0, r.size.y), Vector3(r.get_center().x, (y0 + y1) * 0.5, r.get_center().y))
+
+## A sloping slab whose top face runs from p0 to p1 (centre line), `across` its width direction.
+## With collide it is an invisible collision ramp; with g it is drawn.
+func _ramp_box(g: Geo, key: String, p0: Vector3, p1: Vector3, across: Vector3, width: float, thick: float, collide: bool) -> void:
+	var dn := (p1 - p0).normalized()
+	var x := across.normalized()
+	var up := dn.cross(x)
+	if up.y < 0.0:
+		x = -x
+		up = dn.cross(x)
+	var xf := Transform3D(Basis(x, up, dn), (p0 + p1) * 0.5 - up * thick * 0.5)
+	var size := Vector3(width, thick, p0.distance_to(p1))
+	if g != null:
+		g.obox(key, xf, size)
+	if collide:
+		_shape(size, xf.origin, xf.basis)
+
+# --- steel stairs, planks, courtyard walls ------------------------------------------------------
+
+## Welded steel stair from a (foot, lower roof or ground) up to top, then a flat grating to b on the
+## upper roof, crossing the parapets through a gap.
+func _steel_stair(a: Vector3, top: Vector3, b: Vector3, width := 1.0) -> void:
+	var g := Geo.new()
+	var run := Vector2(top.x - a.x, top.z - a.z)
+	var dir := Vector3(run.x, 0, run.y).normalized()
+	var side := Vector3(-dir.z, 0, dir.x)
+	var slope := rad_to_deg(atan2(top.y - a.y, run.length()))
+	assert(slope <= 40.5, "stair too steep: %s" % slope)
+	var steps := int(ceil((top.y - a.y) / 0.19))
+	var rise := (top.y - a.y) / steps
+	var tread := run.length() / steps
+	for s in [-1.0, 1.0]:
+		var o: Vector3 = side * s * (width * 0.5 + 0.03)
+		# Channel stringers and handrails.
+		_ramp_box(g, "steel", a + o + Vector3(0, 0.12, 0) - dir * 0.05, top + o + Vector3(0, 0.12, 0), side, 0.05, 0.22, false)
+		g.cyl("steel", a + o + Vector3(0, 1.0, 0), top + o + Vector3(0, 1.0, 0), 0.025, 6)
+		if absf((b - top).normalized().dot(dir)) > 0.5:
+			g.cyl("steel", top + o + Vector3(0, 1.0, 0), b + o + Vector3(0, 1.0, 0), 0.025, 6)
+		for k in 4:
+			var p: Vector3 = a.lerp(top, k / 3.0) + o
+			g.cyl("steel", p, p + Vector3(0, 1.0, 0), 0.02, 6)
+		g.cyl("steel", b + o, b + o + Vector3(0, 1.0, 0), 0.02, 6)
+	for i in steps:
+		var p := a + dir * (tread * (i + 0.5)) + Vector3(0, rise * (i + 1) - 0.02, 0)
+		g.bbox("steel", p, Vector3(width, 0.035, tread + 0.02) if absf(dir.z) > 0.5 else Vector3(tread + 0.02, 0.035, width), 0.008)
+	# Landing grating to the far roof: straight on, or turning off to one side.
+	var flat := b - top
+	var len_flat := Vector2(flat.x, flat.z).length()
+	var fdir := Vector3(flat.x, 0, flat.z).normalized() if len_flat > 0.05 else dir
+	var turn := absf(fdir.dot(dir)) < 0.5
+	var g0 := top
+	if turn:
+		# Square the landing up: it runs along the major axis of the turn, centred on b.
+		fdir = Vector3(0, 0, signf(flat.z)) if absf(flat.z) > absf(flat.x) else Vector3(signf(flat.x), 0, 0)
+		g0 = (Vector3(b.x, top.y, top.z) if fdir.z != 0.0 else Vector3(top.x, top.y, b.z)) - fdir * width * 0.5
+	if len_flat > 0.05:
+		var mid := (g0 + b) * 0.5 + Vector3(0, -0.02, 0)
+		var glen := g0.distance_to(b)
+		var gs := Vector3(width, 0.04, glen) if absf(fdir.z) > 0.5 else Vector3(glen, 0.04, width)
+		g.bbox("steel", mid, gs, 0.01)
+		_shape(gs + Vector3(0, 0.02, 0), mid + Vector3(0, -0.01, 0))
+		if turn:
+			# The landing is a floor of its own; the flight's link ends on it.
+			var fr := _rect(g0 + Vector3(fdir.z, 0, -fdir.x) * width * 0.5, b - Vector3(fdir.z, 0, -fdir.x) * width * 0.5)
+			_floor(fr, top.y)
+	_ramp_box(null, "", a, top, side, width, 0.1, true)
+	# Nobody walks under the flight or steps onto it from the side: block its footprint on the floor below.
+	blockers.append({"rect": _rect(a + side * width * 0.5, top - side * width * 0.5), "y": a.y})
+	_commit(g, "SteelStair")
+	if turn:
+		_link(a - dir * 0.4, top + dir * 0.3)
+	else:
+		_link(a - dir * 0.4, b)
+
+## Two scaffold boards laid across a gap between roofs at the same height.
+func _plank(a: Vector3, b: Vector3) -> void:
+	var g := Geo.new()
+	var d := b - a
+	var dir := Vector3(d.x, 0, d.z).normalized()
+	var side := Vector3(-dir.z, 0, dir.x)
+	var length := Vector2(d.x, d.z).length()
+	for s in [-0.2, 0.21]:
+		var mid: Vector3 = (a + b) * 0.5 + side * s + Vector3(0, 0.02, 0)
+		var xf := Transform3D(Basis(side, Vector3.UP, dir).rotated(dir, s * 0.05), mid)
+		g.obox("plank", xf, Vector3(0.38, 0.04, length + 0.3 + s))
+	_shape(Vector3(0.8, 0.04, length + 0.2) if absf(dir.z) > 0.5 else Vector3(length + 0.2, 0.04, 0.8), (a + b) * 0.5 + Vector3(0, 0.02, 0))
+	_commit(g, "Plank")
+	_link(a - dir * 0.45, b + dir * 0.45)
+
+## Courtyard and yard wall with gates (gaps [from, to] in world coordinate along the wall).
+func _lot_wall(g: Geo, a: Vector2, b: Vector2, gates: Array = [], h := 2.8, key := "brick2") -> void:
+	var d := (b - a).normalized()
+	var along_x := absf(d.x) > 0.5
+	var pieces := [[0.0, a.distance_to(b)]]
+	for gt in gates:
+		var g0: float = (gt[0] - (a.x if along_x else a.y)) * (1.0 if (d.x + d.y) > 0 else -1.0)
+		var g1: float = (gt[1] - (a.x if along_x else a.y)) * (1.0 if (d.x + d.y) > 0 else -1.0)
+		var lo := minf(g0, g1)
+		var hi := maxf(g0, g1)
+		var nxt := []
+		for p in pieces:
+			if hi <= p[0] or lo >= p[1]:
+				nxt.append(p)
+				continue
+			if lo > p[0]:
+				nxt.append([p[0], lo])
+			if hi < p[1]:
+				nxt.append([hi, p[1]])
+		pieces = nxt
+	for p in pieces:
+		var pa: Vector2 = a + d * p[0]
+		var pb: Vector2 = a + d * p[1]
+		var out := Vector2(d.y, -d.x)
+		_wallmesh(g, pa, pb, 0.0, h, 0.3, out, key, key, [], 7, true, false, true)
+		var mid := (pa + pb) * 0.5
+		var lenp := pa.distance_to(pb)
+		g.bbox("coping", Vector3(mid.x, h + 0.04, mid.y), Vector3(lenp + 0.06, 0.08, 0.38) if along_x else Vector3(0.38, 0.08, lenp + 0.06), 0.02)
+
+# --- the map ----------------------------------------------------------------------------------------
 
 func build() -> void:
-	screen_fx = false
+	screen_fx = true
 	extent = Vector2(64, 48)
 	objective = "CLEAR THE ROOFTOPS"
-	player_spawn = Vector3(6.0, 0.05, 42.0)
+	player_spawn = Vector3(6.0, 0.05, 43.0)
+	rng.seed = 1979
+	_bodies = StaticBody3D.new()
+	_bodies.name = "Collision"
+	add_child(_bodies)
+	if is_inside_tree():
+		get_viewport().use_occlusion_culling = true
+	_environment()
+	_ground()
+	for bd in BUILDINGS:
+		_building(bd)
+	_yards()
+	_roof_links()
+	_far()
+	_spawns()
+
+func _environment() -> void:
 	var we := WorldEnvironment.new()
-	environment = Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color(0.55, 0.45, 0.38)
-	environment.ambient_light_color = Color(0.8, 0.75, 0.7)
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	we.environment = environment
+	var e := Environment.new()
+	# Sun low in the west-south-west.
+	var az := deg_to_rad(250.0)   # compass bearing of the sun
+	var el := deg_to_rad(13.0)
+	_sun_dir = Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el)).normalized()
+	var sky := Sky.new()
+	var sm := ShaderMaterial.new()
+	sm.shader = SKY_SHADER
+	sm.set_shader_parameter("pano", load("res://assets/sky/golden.hdr"))
+	# The panorama's sun sits at u = 0.6; turn it to our sun's bearing.
+	var u_sun := atan2(_sun_dir.x, -_sun_dir.z) / TAU + 0.5
+	sm.set_shader_parameter("turn", 0.6 - u_sun)
+	sky.sky_material = sm
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	e.background_mode = Environment.BG_SKY
+	e.sky = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.ambient_light_energy = 0.75
+	e.ambient_light_sky_contribution = 0.85
+	e.ambient_light_color = Color(0.62, 0.55, 0.5)
+	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	e.tonemap_mode = Environment.TONE_MAPPER_AGX
+	e.tonemap_exposure = 1.05
+	e.glow_enabled = true
+	e.glow_intensity = 0.55
+	e.glow_bloom = 0.06
+	e.glow_hdr_threshold = 1.2
+	e.ssao_enabled = true
+	e.ssao_radius = 1.2
+	e.ssao_intensity = 1.6
+	e.ssao_power = 1.4
+	e.ssil_enabled = false
+	e.ssr_enabled = false
+	e.fog_enabled = true
+	e.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	e.fog_light_color = Color(0.78, 0.62, 0.48)
+	e.fog_light_energy = 1.0
+	e.fog_density = 0.0042
+	e.fog_sun_scatter = 0.35
+	e.fog_aerial_perspective = 0.25
+	e.fog_sky_affect = 0.0
+	e.adjustment_enabled = true
+	e.adjustment_contrast = 1.06
+	e.adjustment_saturation = 1.05
+	environment = e
+	we.environment = e
 	add_child(we)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-35, 40, 0)
+	sun.name = "Sun"
+	sun.light_color = Color(1.0, 0.8, 0.6)
+	sun.light_energy = 2.6
+	sun.shadow_enabled = true
+	sun.shadow_blur = 1.2
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = 90.0
+	sun.directional_shadow_split_1 = 0.06
+	sun.directional_shadow_split_2 = 0.18
+	sun.directional_shadow_split_3 = 0.45
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 1.2
 	add_child(sun)
-	Fx.box(self, Vector3(64, 0.2, 48), Vector3(32, -0.1, 24), Fx.mat(Color(0.4, 0.35, 0.3)))
-	_collide(Vector3(64, 0.2, 48), Vector3(32, -0.1, 24), false)
-	floors = [{"rect": Rect2(0, 0, 64, 48), "y": 0.0}]
-	droid_spawns = [[Vector3(32, 0, 24), [Vector3(28, 0, 24), Vector3(36, 0, 24)]]]
+	sun.look_at_from_position(Vector3.ZERO, -_sun_dir, Vector3.UP)
+
+func _ground() -> void:
+	_shape(Vector3(80, 1.0, 64), Vector3(32, -0.5, 24))
+	_floor(Rect2(0, 0, 64, 48), 0.0)
+	var g := Geo.new()
+	g.color = Color(1, 1, 1)
+	# Alleys.
+	for a in [Rect2(-30, 22, 124, 3.5), Rect2(30, -30, 3, 108), Rect2(47, 25.5, 2.5, 11.5)]:
+		g.box("alley", Vector3(a.get_center().x, -0.05, a.get_center().y), Vector3(a.size.x, 0.1, a.size.y), 4)
+	# Courtyards and yards.
+	for c in [Rect2(0, 11, 10, 11), Rect2(43, 12, 10, 10), Rect2(0, 36.5, 10, 11.5), Rect2(49.5, 36.5, 14.5, 11.5)]:
+		g.box("paving", Vector3(c.get_center().x, -0.04, c.get_center().y), Vector3(c.size.x, 0.1, c.size.y), 4)
+	for y in [Rect2(10, 12, 10, 10), Rect2(20, 0, 10, 6), Rect2(33, 0, 10, 8), Rect2(10, 37, 10, 11), Rect2(20, 38.5, 10, 9.5), Rect2(33, 37, 16.5, 5)]:
+		g.box("roof", Vector3(y.get_center().x, -0.045, y.get_center().y), Vector3(y.size.x, 0.1, y.size.y), 4)
+	# Under everything else (inside solid blocks, beyond the map).
+	g.box("alley", Vector3(32, -0.08, 24), Vector3(400, 0.1, 400), 4)
+	_commit(g, "Ground")
+	# Invisible walls round the map, high enough that nobody steps off a roof edge.
+	for w in [[Vector3(0.4, 40, 50), Vector3(-0.2, 20, 24)], [Vector3(0.4, 40, 50), Vector3(64.2, 20, 24)],
+			[Vector3(66, 40, 0.4), Vector3(32, 20, -0.2)], [Vector3(66, 40, 0.4), Vector3(32, 20, 48.2)]]:
+		_shape(w[0], w[1])
+
+func _yards() -> void:
+	var g := Geo.new()
+	# Courtyard, yard and boundary walls. Gates are gaps.
+	_lot_wall(g, Vector2(0, 21.85), Vector2(10, 21.85), [[4.3, 5.7]])
+	_lot_wall(g, Vector2(10, 12), Vector2(10, 21.7), [])
+	_lot_wall(g, Vector2(10, 21.85), Vector2(20, 21.85), [[16.0, 17.4]])
+	_lot_wall(g, Vector2(29.85, 0), Vector2(29.85, 6), [[2.4, 3.8]])
+	_lot_wall(g, Vector2(33.15, 0), Vector2(33.15, 8), [[3.0, 4.4]])
+	_lot_wall(g, Vector2(43, 21.85), Vector2(53, 21.85), [[47.3, 48.7]])
+	_lot_wall(g, Vector2(10, 37), Vector2(10, 48), [])
+	_lot_wall(g, Vector2(20, 38.5), Vector2(20, 48), [])
+	_lot_wall(g, Vector2(29.85, 38.5), Vector2(29.85, 48), [[43.0, 44.4]])
+	_lot_wall(g, Vector2(33.15, 37), Vector2(33.15, 42), [[38.8, 40.2]])
+	_lot_wall(g, Vector2(49.5, 36.5), Vector2(49.5, 42), [[38.8, 40.2]])
+	# Map-edge walls (backdrop houses stand behind them).
+	_lot_wall(g, Vector2(0, 47.85), Vector2(30, 47.85), [], 3.4)
+	_lot_wall(g, Vector2(49.5, 47.85), Vector2(64, 47.85), [], 3.4)
+	_lot_wall(g, Vector2(0.15, 36.5), Vector2(0.15, 48), [], 3.4)
+	_lot_wall(g, Vector2(0.15, 11), Vector2(0.15, 22), [], 3.4)
+	_lot_wall(g, Vector2(63.85, 36.5), Vector2(63.85, 48), [], 3.4)
+	_lot_wall(g, Vector2(20, 0.15), Vector2(30, 0.15), [], 3.4)
+	_lot_wall(g, Vector2(33, 0.15), Vector2(43, 0.15), [], 3.4)
+	_commit(g, "Walls")
+
+func _roof_links() -> void:
+	# Planks across the alleys between roofs at 9.6 m.
+	var y := 3 * STOREY
+	_plank(Vector3(29.65, y, 15.0), Vector3(33.35, y, 15.0))
+	_plank(Vector3(25.0, y, 21.65), Vector3(25.0, y, 25.85))
+	_plank(Vector3(37.0, y, 21.65), Vector3(37.0, y, 25.85))
+	_plank(Vector3(29.65, y, 30.0), Vector3(33.35, y, 30.0))
+	_plank(Vector3(46.65, y, 31.0), Vector3(49.85, y, 31.0))
+	_plank(Vector3(57.0, y, 21.65), Vector3(57.0, y, 25.85))
+	# Steel stairs from the two-storey roofs up to the three-storey ones.
+	var lo := 2 * STOREY
+	_steel_stair(Vector3(14.6, lo, 7.5), Vector3(10.35, y, 7.5), Vector3(9.25, y, 7.5))
+	_steel_stair(Vector3(15.4, lo, 9.5), Vector3(19.65, y, 9.5), Vector3(20.75, y, 9.5))
+	_steel_stair(Vector3(48.4, lo, 8.5), Vector3(52.65, y, 8.5), Vector3(53.75, y, 8.5))
+	_steel_stair(Vector3(47.6, lo, 10.0), Vector3(43.35, y, 10.0), Vector3(42.25, y, 10.0))
+	_steel_stair(Vector3(15.4, lo, 31.0), Vector3(19.65, y, 31.0), Vector3(20.75, y, 31.0))
+	# Yard stair onto the shed, and the bridge stair on up to the roof of B2.
+	_steel_stair(Vector3(12.1, 0.0, 21.2), Vector3(12.1, 2.7, 18.0), Vector3(12.1, 2.7, 17.3))
+	_steel_stair(Vector3(12.1, 2.7, 16.9), Vector3(12.1, lo, 12.0), Vector3(12.1, lo, 11.3))
+	# Courtyard stair from the spawn up to the roof of B7, and the workshop roof.
+	_steel_stair(Vector3(9.0, 0.0, 47.0), Vector3(9.0, lo, 36.5), Vector3(9.0, lo, 35.7))
+	_steel_stair(Vector3(45.1, 0.0, 41.25), Vector3(40.5, 3.2, 41.25), Vector3(40.0, 3.2, 42.3))
+	# B7 and B8 share a roof height: a gap in the parapets joins them.
+	_floor(Rect2(9.65, 29.0, 0.7, 1.2), lo)
+
+# --- far scenery ------------------------------------------------------------------------------------
+
+func _far_mat(kind: int, albedo := Color(0.6, 0.6, 0.6)) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = FAR
+	m.set_shader_parameter("kind", kind)
+	m.set_shader_parameter("albedo", albedo)
+	m.set_shader_parameter("grain", load("res://assets/textures/tehran/concrete_color.jpg"))
+	return m
+
+func _far() -> void:
+	_mountains()
+	_milad()
+
+## The Alborz: a ridged range on an arc from north-west to north-east, 1.6 to 3.6 km out.
+func _mountains() -> void:
+	var base := FastNoiseLite.new()
+	base.seed = 7
+	base.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	base.fractal_type = FastNoiseLite.FRACTAL_FBM
+	base.fractal_octaves = 4
+	base.frequency = 0.00045
+	var ridge := FastNoiseLite.new()
+	ridge.seed = 11
+	ridge.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	ridge.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	ridge.fractal_octaves = 4
+	ridge.frequency = 0.0016
+	var detail := FastNoiseLite.new()
+	detail.seed = 3
+	detail.frequency = 0.006
+	detail.fractal_octaves = 3
+	var na := 300
+	var nr := 56
+	var centre := Vector3(32, 0, 24)
+	var pts := []
+	for j in nr + 1:
+		var row := []
+		var t := float(j) / nr
+		var rr := lerpf(1700.0, 4200.0, t)
+		for i in na + 1:
+			var ang := lerpf(deg_to_rad(-82.0), deg_to_rad(82.0), float(i) / na)
+			var p := centre + Vector3(sin(ang) * rr, 0, -cos(ang) * rr)
+			# Foothills first, the main crest about 3 km out, a little lower toward the ends.
+			var env := smoothstep(0.0, 0.55, t) * (0.6 + 0.4 * cos(ang * 1.2)) * (1.0 - 0.3 * smoothstep(0.8, 1.0, t))
+			var m := clampf(base.get_noise_2d(p.x, p.z) * 0.7 + 0.55, 0.0, 1.0)
+			var rg := ridge.get_noise_2d(p.x, p.z) * 0.5 + 0.5
+			var h := (m * 430.0 + rg * rg * 110.0 * (0.4 + m)) * env + (detail.get_noise_2d(p.x, p.z) * 0.5 + 0.5) * 18.0
+			h += 25.0 * smoothstep(0.0, 0.2, t) - 20.0
+			p.y = h
+			row.append(p)
+		pts.append(row)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in nr:
+		for i in na:
+			var a: Vector3 = pts[j][i]
+			var b: Vector3 = pts[j][i + 1]
+			var c: Vector3 = pts[j + 1][i + 1]
+			var d: Vector3 = pts[j + 1][i]
+			for v in [a, c, b, a, d, c]:
+				st.add_vertex(v)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = "Alborz"
+	mi.mesh = st.commit()
+	mi.material_override = _far_mat(0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = 200.0
+	add_child(mi)
+	# Damavand: a lone snow cone far to the north-east.
+	var g := Geo.new()
+	var prof := PackedVector2Array()
+	for k in 13:
+		var t := k / 12.0
+		prof.append(Vector2(lerpf(520.0, 18.0, pow(t, 0.8)), 760.0 * (1.0 - pow(1.0 - t, 1.7)) - 40.0))
+	g.lathe("far", Vector3(2300, 0, -2900), prof, 28)
+	var dm := MeshInstance3D.new()
+	dm.mesh = g.commit(func(_k): return _far_mat(0))
+	dm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(dm)
+
+## Milad Tower, north-west across the city: octagonal base, tapering concrete shaft, the pod and mast.
+func _milad() -> void:
+	var at := Vector3.ZERO
+	var g := Geo.new()
+	var concrete := PackedVector2Array([Vector2(12.0, 0), Vector2(11.0, 6), Vector2(6.5, 14), Vector2(4.6, 18), Vector2(4.3, 40), Vector2(3.9, 70), Vector2(3.6, 84)])
+	g.lathe("c", at, concrete, 8, false, PI / 8)
+	var pod := PackedVector2Array([Vector2(3.6, 70.5), Vector2(6.5, 72.5), Vector2(8.6, 75.0), Vector2(9.6, 77.5), Vector2(9.8, 80.0),
+		Vector2(9.4, 82.5), Vector2(8.2, 84.5), Vector2(9.0, 85.2), Vector2(8.6, 86.4), Vector2(4.5, 87.4), Vector2(3.2, 88.5)])
+	g.lathe("g", at, pod, 24)
+	var top := PackedVector2Array([Vector2(3.2, 88.5), Vector2(2.6, 93.0), Vector2(1.9, 96.0), Vector2(1.3, 97.0)])
+	g.lathe("c", at, top, 16)
+	var mast := PackedVector2Array([Vector2(1.1, 97.0), Vector2(0.75, 112.0), Vector2(0.45, 124.0), Vector2(0.22, 132.0), Vector2(0.05, 134.0)])
+	g.lathe("m", at, mast, 8)
+	g.lathe("l", at + Vector3(0, 133.5, 0), PackedVector2Array([Vector2(0.01, -0.5), Vector2(0.5, 0.0), Vector2(0.01, 0.5)]), 6)
+	var mats := {"c": _far_mat(1, Color(0.66, 0.64, 0.6)), "g": _far_mat(2, Color(0.25, 0.3, 0.34)), "m": _far_mat(1, Color(0.75, 0.74, 0.72)), "l": _far_mat(3, Color(1.0, 0.1, 0.05))}
+	var mi := MeshInstance3D.new()
+	mi.name = "Milad"
+	mi.mesh = g.commit(func(k): return mats[k])
+	# About 235 m to the mast tip, 1.9 km away to the north-west.
+	mi.position = Vector3(-1150, -12, -1050)
+	mi.scale = Vector3.ONE * 1.75
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+# --- droids, pickups --------------------------------------------------------------------------------
+
+func _spawns() -> void:
+	droid_spawns = []
+	# Inside: the main room of every storey, patrolling along its long side. The houses next to the
+	# player's courtyard keep their ground floors empty.
+	var skip_ground := ["B7", "B8"]
+	var roofs := ["B3", "B5", "B9", "B11"]
+	for bd in BUILDINGS:
+		if not bd.enter:
+			continue
+		var f: Dictionary = bd.frame
+		var room := _crect(f, CORE_W + TC, 0.0, f.iw, f.id).grow(-0.9)
+		for k in range(0, bd.n + 1):
+			if k == 0 and bd.id in skip_ground:
+				continue
+			if k == bd.n and bd.id not in roofs:
+				continue
+			var y := k * STOREY
+			# Alternate ends so stacked droids don't stand in one column.
+			var a := room.position if k % 2 == 0 else room.end
+			var b := room.end if k % 2 == 0 else room.position
+			if room.size.x > room.size.y:
+				a.y = room.get_center().y
+				b.y = room.get_center().y
+			else:
+				a.x = room.get_center().x
+				b.x = room.get_center().x
+			var pa := Vector3(a.x, y, a.y)
+			var pb := Vector3(b.x, y, b.y)
+			droid_spawns.append([pa.lerp(pb, 0.25), [pa, pb]])
+	# Roofs of the solid blocks.
+	droid_spawns.append([Vector3(58.5, 9.6, 6.0), [Vector3(58.5, 9.6, 3.0), Vector3(58.5, 9.6, 18.0)]])
+	droid_spawns.append([Vector3(44.0, 3.2, 45.0), [Vector3(36.0, 3.2, 45.0), Vector3(46.5, 3.2, 45.0)]])
+	# Streets and yards.
+	for s in [[Vector3(31.5, 0, 4.0), Vector3(31.5, 0, 19.0)], [Vector3(20.0, 0, 23.7), Vector3(28.0, 0, 23.7)],
+			[Vector3(42.0, 0, 23.7), Vector3(55.0, 0, 23.7)], [Vector3(48.0, 0, 14.0), Vector3(48.0, 0, 20.0)],
+			[Vector3(24.0, 0, 2.0), Vector3(28.0, 0, 4.0)], [Vector3(56.0, 0, 40.0), Vector3(62.0, 0, 45.0)],
+			[Vector3(25.0, 0, 41.0), Vector3(27.0, 0, 46.0)], [Vector3(31.5, 0, 32.0), Vector3(31.5, 0, 44.0)]]:
+		droid_spawns.append([s[0], [s[0], s[1]]])
+	pickups = [["stim", Vector3(5.0, 0.4, 20.0)], ["armor", Vector3(25.0, 9.6 + 0.4, 15.0)], ["ammo", Vector3(40.0, 0.4, 39.0)],
+		["stim", Vector3(57.0, 0.4, 42.0)], ["ammo", Vector3(14.5, 6.4 + 0.4, 6.0)], ["stim", Vector3(52.0, 9.6 + 0.4, 31.0)]]
