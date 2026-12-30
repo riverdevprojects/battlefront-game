@@ -323,10 +323,20 @@ def carbine():
     # Buffer tube and collapsible stock.
     body.cyl("gun_metal", (0, 0.031, 0.135), 0.0145, 0.16)
     body.cyl("gun_steel", (0, 0.031, 0.066), 0.0178, 0.009, segs=10)
-    body.side("gun_polymer", [(0.13, 0.05), (0.285, 0.052), (0.295, 0.04), (0.295, -0.05),
-                              (0.274, -0.058), (0.215, -0.012), (0.135, 0.01)], 0.036, bevel=0.008,
-              cuts=[cutter_box((0, -0.008, 0.252), (0.06, 0.03, 0.04), (0.45, 0, 0), radius=0.01)])
-    body.box("gun_rubber", (0, -0.004, 0.3), (0.04, 0.112, 0.012), bevel=0.005)
+    # An open-framed stock: it sits right beside the eye, so it needs shape, not a flat flank.
+    body.side("gun_polymer", [(0.135, 0.046), (0.262, 0.046), (0.276, 0.034), (0.276, -0.05),
+                              (0.256, -0.058), (0.21, -0.016), (0.138, 0.012)], 0.03, bevel=0.0065,
+              cuts=[cutter_box((0, -0.01, 0.238), (0.06, 0.028, 0.042), (0.45, 0, 0), radius=0.01),
+                    cutter_box((0, 0.031, 0.215), (0.06, 0.011, 0.07), radius=0.005)])
+    for s2 in (-1, 1):
+        body.box("gun_metal", (s2 * 0.0158, 0.016, 0.21), (0.0024, 0.006, 0.108), bevel=0.001)
+        body.cyl("gun_steel", (s2 * 0.0155, 0.0, 0.17), 0.0052, 0.003, axis="x", segs=14, bore=0.0028)
+        for k in range(5):
+            body.box("gun_rubber", (s2 * 0.0153, -0.006 - k * 0.0085, 0.263), (0.0016, 0.0036, 0.018), bevel=0.0006)
+    body.side("gun_rubber", [(0.155, 0.046), (0.256, 0.046), (0.25, 0.054), (0.163, 0.054)], 0.024, bevel=0.003)
+    for k in range(7):
+        body.box("gun_polymer", (0, 0.0552, 0.172 + k * 0.012), (0.022, 0.0022, 0.0045), bevel=0.0007)
+    body.box("gun_rubber", (0, -0.004, 0.28), (0.033, 0.104, 0.01), bevel=0.0045)
     # Charging-handle channel and serial plate.
     body.box("gun_steel", (-0.0193, 0.038, -0.11), (0.0006, 0.012, 0.042), bevel=0)
     # Holographic sight, its window centred on the sight line (y = 0.118).
