@@ -67,15 +67,15 @@ static func material(name: String) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	var spec: Array = {
 		# colour, roughness, metallic
-		"gun_metal": [Color(0.16, 0.168, 0.18), 0.62, 0.65],
+		"gun_metal": [Color(0.14, 0.147, 0.158), 0.72, 0.35],
 		"gun_polymer": [Color(0.105, 0.108, 0.112), 0.72, 0.05],
-		"gun_steel": [Color(0.36, 0.36, 0.37), 0.5, 0.9],
+		"gun_steel": [Color(0.27, 0.27, 0.28), 0.6, 0.75],
 		"gun_rubber": [Color(0.035, 0.035, 0.037), 0.92, 0.0],
 		"gun_glass": [Color(0.1, 0.24, 0.28), 0.05, 0.7],
 		"gun_reticle": [Color(1.0, 0.12, 0.08), 0.5, 0.0],
 		"gun_brass": [Color(0.75, 0.57, 0.26), 0.35, 0.95],
 		"glove_fabric": [Color(0.2, 0.2, 0.21), 0.92, 0.0],
-		"glove_leather": [Color(0.13, 0.115, 0.105), 1.0, 0.0],
+		"glove_leather": [Color(0.085, 0.08, 0.078), 0.86, 0.0],
 		"glove_armor": [Color(0.095, 0.098, 0.105), 0.5, 0.25],
 		"sleeve": [Color(0.155, 0.17, 0.155), 0.95, 0.0],
 		"strap": [Color(0.075, 0.073, 0.07), 0.85, 0.0],
@@ -84,6 +84,8 @@ static func material(name: String) -> StandardMaterial3D:
 	m.albedo_color = spec[0]
 	m.roughness = spec[1]
 	m.metallic = spec[2]
+	if name.begins_with("gun_"):
+		m.metallic_specular = 0.25   # the stock sits right by the eye and would flare to white
 	match name:
 		"gun_reticle":
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -108,7 +110,7 @@ static func material(name: String) -> StandardMaterial3D:
 		"glove_leather":
 			m.normal_enabled = true
 			m.normal_texture = _tex("leather_normal")
-			m.roughness_texture = _tex("leather_rough")
+			m.metallic_specular = 0.25   # wet-looking leather read as bare skin
 			m.uv1_scale = Vector3.ONE * 8.0
 	_mats[name] = m
 	return m

@@ -204,7 +204,7 @@ func _process(delta: float) -> void:
 
 	var i := current
 	var long := i < 3
-	var hip := Vector3(0.155, -0.15, -0.29) if long else Vector3(0.14, -0.15, -0.38)
+	var hip := Vector3(0.155, -0.152, -0.33) if long else Vector3(0.14, -0.15, -0.38)
 	if i == 2:
 		hip += Vector3(0.015, -0.02, -0.08)   # long eyepiece: keep it out of the face
 	var aim := Vector3(0, -SIGHT[i], -0.22 if long else -0.4)
@@ -563,7 +563,7 @@ func _side_jets(b, back: float, length: float, width: float) -> void:
 func _light_hands() -> void:
 	for mesh in find_children("*", "MeshInstance3D", true, false):
 		(mesh as MeshInstance3D).layers = 2
-	for spec in [[Vector3(-0.5, 0.35, 0.15), Color(1.0, 0.9, 0.8), 1.7], [Vector3(0.6, 0.1, -0.5), Color(0.55, 0.7, 1.0), 1.0]]:
+	for spec in [[Vector3(-0.5, 0.35, 0.15), Color(1.0, 0.9, 0.8), 1.7], [Vector3(0.7, 0.4, -0.8), Color(0.55, 0.7, 1.0), 0.7]]:
 		var light := OmniLight3D.new()
 		light.position = spec[0]
 		light.light_color = spec[1]
