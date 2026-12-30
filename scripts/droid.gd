@@ -54,6 +54,10 @@ var _retreated := false
 var _frame := 0
 var _near_shadows := true
 var _meshes: Array = []
+var _cheap := false
+var _full: Array = []  # each part's detailed mesh, for switching back
+static var _far_meshes := {}
+static var _far_mat: StandardMaterial3D
 
 # Rig.
 var _hips: Node3D
@@ -115,6 +119,7 @@ func _ready() -> void:
 	_meshes = _body.find_children("*", "MeshInstance3D", true, false)
 	for m in _meshes:
 		m.visibility_range_end = 75.0
+		_full.append(m.mesh)
 	_animate(0.0)
 
 # --- model -------------------------------------------------------------------------------
@@ -463,6 +468,13 @@ func _physics_process(delta: float) -> void:
 	_turn_rate = lerpf(_turn_rate, turned / maxf(delta, 0.0001), 1.0 - exp(-delta * 10.0))
 	_body.rotation.y = atan2(facing.x, facing.z)
 	_frame += 1
+	# In a crowd, droids further off are drawn from one surface per part instead of several.
+	var cheap: bool = squad.crowd() and range_to > 12.0
+	if cheap != _cheap:
+		_cheap = cheap
+		for i in _meshes.size():
+			if _meshes[i] != _eye:
+				_meshes[i].mesh = _far(_full[i]) if cheap else _full[i]
 	if range_to < 30.0:
 		_animate(delta)
 	elif range_to < 55.0 and _frame % 3 == 0:
@@ -622,6 +634,45 @@ func take_hit(damage: float, point: Vector3, dir: Vector3) -> void:
 	awareness = 1.0
 	if can_see():
 		squad.report(player.global_position, self)
+
+## The same part with its colours baked into the vertices: one surface, plus any glowing ones.
+static func _far(full: ArrayMesh) -> ArrayMesh:
+	if _far_meshes.has(full):
+		return _far_meshes[full]
+	if _far_mat == null:
+		_far_mat = StandardMaterial3D.new()
+		_far_mat.vertex_color_use_as_albedo = true
+		_far_mat.vertex_color_is_srgb = true
+		_far_mat.roughness = 0.45
+		_far_mat.metallic = 0.45
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var glow: Array = []
+	var count := 0
+	for s in full.get_surface_count():
+		var mat := full.surface_get_material(s) as StandardMaterial3D
+		if mat == null or mat.emission_enabled:
+			glow.append(s)
+			continue
+		var arrays := full.surface_get_arrays(s)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var index = arrays[Mesh.ARRAY_INDEX]
+		for i in (index.size() if index != null and index.size() > 0 else verts.size()):
+			var v: int = index[i] if index != null and index.size() > 0 else i
+			st.set_color(mat.albedo_color)
+			st.set_normal(normals[v])
+			st.add_vertex(verts[v])
+			count += 1
+	var out := ArrayMesh.new()
+	if count > 0:
+		st.set_material(_far_mat)
+		st.commit(out)
+	for s in glow:
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, full.surface_get_arrays(s))
+		out.surface_set_material(out.get_surface_count() - 1, full.surface_get_material(s))
+	_far_meshes[full] = out
+	return out
 
 ## Kick the torso, head and pelvis springs away from the shot. An off-centre hit also twists.
 func _react(damage: float, point: Vector3, dir: Vector3, headshot: bool) -> void:
