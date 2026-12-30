@@ -642,7 +642,7 @@ def ruin_column(h, rnd, full=False, r=0.38, flutes=16, lean=0.0):
     seed = rnd.randint(0, 9999)
     m = Mesh()
     # Plinth: a heavy chipped slab, one corner broken off.
-    pl = chunk(1.2, 0.34, 1.2, rnd, cuts=3, depth=(0.03, 0.12), rough=0.015, col=rock_col(rnd), flat_bottom=True)
+    pl = chunk(r * 3.15, 0.34, r * 3.15, rnd, cuts=3, depth=(0.03, 0.12), rough=0.015, col=rock_col(rnd), flat_bottom=True)
     m.merge(pl, lambda p: (p[0], p[1] + 0.17, p[2]))
     # Base moulding: torus and scotia, eroded.
     base = lathe([(r * 1.32, 0.34), (r * 1.36, 0.42), (r * 1.3, 0.5), (r * 1.14, 0.54), (r * 1.18, 0.6), (r * 1.06, 0.66)], seg=40, wobble=0.04, seed=seed, cap_top=False, cap_bottom=False)
@@ -741,11 +741,11 @@ def bend(m, radius):
         return (r * math.sin(a), p[1], r * math.cos(a))
     return m.transformed(xf)
 
-def ruin_tower(radius, height, thick, rnd, top, size=0.6, openings=(), detail=0, arc=1.0):
+def ruin_tower(radius, height, thick, rnd, top, size=0.6, openings=(), detail=0, arc=1.0, **kw):
     """A round tower (or part of one): a ruin_wall wrapped round a cylinder, outside facing out.
     top and openings are given along the circumference, from 0 to 2*pi*radius*arc."""
     circ = 2 * math.pi * radius * arc
-    m, boxes, tops = ruin_wall(circ, height, thick, rnd, top, size=size, openings=openings, detail=detail, back=False, rubble=0.6, rubble_side=1)
+    m, boxes, tops = ruin_wall(circ, height, thick, rnd, top, size=size, openings=openings, detail=detail, back=False, rubble=0.6, rubble_side=1, **kw)
     m = bend(m, radius)
     tops = [(math.sin(t[0] / radius) * (radius + t[2]), t[1], math.cos(t[0] / radius) * (radius + t[2])) for t in tops]
     return m, tops
@@ -812,3 +812,22 @@ def ruin_cornice(length_, rnd, scale=1.0, gaps=(), keep=0.8, col=(0.8, 0.82, 0.8
         m.merge(seg)
         x += ln
     return m
+
+def block_heap(rnd, radius, height, count, col=(0.86, 0.88, 0.86), course=(0.3, 0.5), long=(0.45, 1.1)):
+    """Cut blocks fallen in a heap where a built wall came down, chips between them."""
+    m = Mesh()
+    for i in range(count):
+        a = rnd.uniform(0, 2 * math.pi)
+        d = radius * math.sqrt(rnd.random())
+        hh = height * max(0.0, 1 - (d / radius) ** 2)
+        ln, h, dp = rnd.uniform(*long), rnd.uniform(*course), rnd.uniform(0.4, 0.7)
+        rect = [(-ln * 0.5, -h * 0.5), (ln * 0.5, -h * 0.5), (ln * 0.5, h * 0.5), (-ln * 0.5, h * 0.5)]
+        st = stone_prism(rect, dp * 0.5, -dp * 0.5, rnd, bevel=0.045, bulge=0.006, rough=0.012, chip=0.6, col=rock_col(rnd, col))
+        t = (rnd.uniform(-0.45, 0.45), rnd.uniform(-0.3, 0.3), rnd.uniform(0, 6.3))
+        m.merge(st, lambda p, t=t, a=a, d=d, y=hh * rnd.uniform(0.4, 0.9) + h * 0.4: add(rot_y(rot_z(rot_x(p, t[0]), t[1]), t[2]), (math.cos(a) * d, y, math.sin(a) * d)))
+    for _ in range(count):
+        s = rnd.uniform(0.06, 0.18)
+        a, d = rnd.uniform(0, 6.3), radius * 1.1 * math.sqrt(rnd.random())
+        c = chunk(s * 1.4, s * 0.6, s, rnd, cuts=5, col=rock_col(rnd, col))
+        m.merge(c, lambda p, a=a, d=d, s=s: add(rot_y(p, a * 2), (math.cos(a) * d, s * 0.2 + height * 0.3 * max(0, 1 - d / radius), math.sin(a) * d)))
+    return weather(m, 0.0, 0.8)

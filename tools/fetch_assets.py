@@ -3,7 +3,8 @@ import json, os, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 UA = {"User-Agent": "battlefront-game/0.1"}
-TEXTURES = {"stone": "mossy_stone_wall", "block": "medieval_blocks_03", "floor": "monastery_stone_floor", "rock": "mossy_rock", "wood": "old_planks_02"}
+TEXTURES = {"stone": "mossy_stone_wall", "block": "medieval_blocks_03", "floor": "monastery_stone_floor", "rock": "mossy_rock", "wood": "old_planks_02",
+            "rockface": "rock_boulder_dry", "ruin": "rabdentse_ruins_wall", "timber": "dark_wooden_planks"}
 MODELS = ["rock_face_01", "rock_face_02", "rock_moss_set_01", "fern_02", "marble_bust_01", "lion_head", "root_cluster_01", "dead_tree_trunk_02", "wooden_crate_02", "Barrel_01", "stone_fire_pit", "shrub_02",
           "modular_fort_01", "namaqualand_cliff_01", "mountainside", "namaqualand_boulder_02", "rock_moss_set_02", "large_castle_door", "gothic_statue"]
 # Scans seen up close or filling the view get 2k textures.

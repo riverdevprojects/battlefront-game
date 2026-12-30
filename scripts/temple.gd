@@ -258,9 +258,14 @@ func _flame(at: Vector3) -> void:
 		var mi := _quad(Vector2(0.5 - i * 0.08, 0.85 - i * 0.14), at + Vector3((i - 1) * 0.09, 0.36 - i * 0.05, 0), FLAME, {"seed": at.x + i * 2.7})
 		mi.extra_cull_margin = 1.0
 
-func _waterfall(x: float, z: float, width: float, top: float, bottom := 0.0, yaw := 0.0) -> void:
-	_quad(Vector2(width, top - bottom), Vector3(x, (top + bottom) * 0.5, z), FALL, {"seed": x * 3.1}, yaw)
-	_quad(Vector2(width * 0.7, top - bottom), Vector3(x + 0.1, (top + bottom) * 0.5, z + 0.12), FALL, {"seed": x * 7.7}, yaw)
+func _waterfall(x: float, z: float, width: float, top: float, bottom := 0.0, yaw := 0.0, heavy := false) -> void:
+	_quad(Vector2(width, top - bottom), Vector3(x, (top + bottom) * 0.5, z), FALL, {"seed": x * 3.1 + top}, yaw)
+	_quad(Vector2(width * 0.7, top - bottom), Vector3(x + 0.1, (top + bottom) * 0.5, z + 0.12), FALL, {"seed": x * 7.7 + top}, yaw)
+	if heavy:
+		# A thick sheet: more layers, wider spray and a mist cloud where it lands.
+		_quad(Vector2(width * 0.85, top - bottom), Vector3(x - 0.08, (top + bottom) * 0.5, z + 0.06), FALL, {"seed": x * 5.3 + top}, yaw)
+		_quad(Vector2(width * 0.5, top - bottom), Vector3(x + 0.05, (top + bottom) * 0.5, z + 0.2), FALL, {"seed": x * 9.1 + top}, yaw)
+		_spray(Vector3(x, bottom + 0.3, z + 0.6), Vector3(width * 0.6, 0.2, 0.5), 60, 0.35, Color(0.75, 0.85, 0.95, 0.07), 1.2, 1.6, -0.3)
 	_spray(Vector3(x, bottom + 0.1, z + 0.4), Vector3(width * 0.45, 0.05, 0.3), 80, 0.07, Color(0.7, 0.82, 0.92, 0.16), 2.0, 0.6)
 	var sound := AudioStreamPlayer3D.new()
 	sound.stream = Fx.rain_loop()
@@ -339,18 +344,16 @@ func _floor_and_water() -> void:
 
 ## Castle walls round the whole court, with towers, cliffs behind and water pouring over.
 func _cliffs() -> void:
-	var tint := Color(0.62, 0.66, 0.70)
-	# [visual size, visual centre, collision size, collision centre]
-	for side in [
-			[Vector3(2.4, 6.4, 34), Vector3(-0.8, 3.2, 16), Vector3(0.8, 7, 34), Vector3(0.0, 3.5, 16)],
-			[Vector3(2.4, 6.4, 34), Vector3(32.8, 3.2, 16), Vector3(0.8, 7, 34), Vector3(32.0, 3.5, 16)],
-			[Vector3(34, 6.0, 2.4), Vector3(16, 3.0, 32.8), Vector3(34, 7, 0.8), Vector3(16, 3.5, 32.0)],
-			[Vector3(34, 8.0, 2.4), Vector3(16, 4.0, -0.9), Vector3(34, 9, 0.8), Vector3(16, 4.5, 0.0)]]:
-		stonework.wall(self, side[0], side[1], tint)
-		_collide(side[2], side[3], true)
-	for x in [-1.5, 33.5]:
-		stonework.piece(self, "tower_round", Vector3(7.5, 12.5, 7.5), Vector3(x, 6.25, -0.5), tint)
-		stonework.piece(self, "tower_round", Vector3(5.5, 9.0, 5.5), Vector3(x, 4.5, 21.0), tint)
+	# Broken walls round the court and the corner towers (tools/ruingen.py, front.glb); the
+	# collision stays a plain slab along each side.
+	for n in ["ruin_court_west", "ruin_court_east", "ruin_court_south", "ruin_court_north_w", "ruin_court_north_e", "ruin_court_towers"]:
+		stonework.put(self, "front", n, Transform3D.IDENTITY, RUIN_TINT)
+	for side in [[Vector3(0.8, 7, 34), Vector3(0.0, 3.5, 16)], [Vector3(0.8, 7, 34), Vector3(32.0, 3.5, 16)],
+			[Vector3(34, 7, 0.8), Vector3(16, 3.5, 32.0)], [Vector3(34, 9, 0.8), Vector3(16, 4.5, 0.0)]]:
+		_collide(side[0], side[1], true)
+	# The two smaller towers bulge into the court.
+	for x in [0.5, 31.5]:
+		_collide(Vector3(1.2, 9.0, 3.6), Vector3(x, 4.5, 21.0))
 	for i in 4:
 		var z := 1.0 + i * 10.0
 		for x in [-7.0, 39.0]:
@@ -359,37 +362,48 @@ func _cliffs() -> void:
 	# Mountains behind the temple.
 	for m in [[-18.0, -30.0, 4.2, 25.0], [8.0, -42.0, 5.2, -5.0], [34.0, -34.0, 4.6, -30.0], [56.0, -18.0, 4.0, -55.0], [-26.0, 2.0, 3.6, 70.0]]:
 		_backdrop("mountainside", Vector3(m[0], -3.0, m[1]), m[3], m[2])
-	_waterfall(0.75, 23.0, 2.4, 6.4, 0.0, 90.0)
-	_waterfall(31.25, 8.0, 3.0, 6.4, 0.0, -90.0)
-	_waterfall(31.25, 25.0, 1.8, 6.4, 0.0, -90.0)
+	# Water pours through notches in the side walls.
+	_waterfall(0.55, 23.8, 2.2, 5.7, 0.0, 90.0)
+	_waterfall(31.45, 8.0, 2.6, 5.6, 0.0, -90.0)
+	_waterfall(31.45, 25.0, 1.8, 5.6, 0.0, -90.0)
 
-## The temple front, modelled in tools/archgen.py: coursed tiers, engaged columns, a deep
-## arched portal with a lit sanctum behind, windows, a carved frieze and a broken crown.
+## The temple front (tools/ruingen.py, front.glb) in three layers: a broken first tier with a deep
+## arched gate pylon and wings stepping forward at both corners; a taller arcaded range set back on
+## it; a great broken arch and two broken towers behind. Water cascades down through the gaps.
+const GLOW_WINDOW := "shader_type spatial; render_mode unshaded; void fragment() { float bar = step(0.47, UV.x) * step(UV.x, 0.53); ALBEDO = mix(vec3(1.0, 0.48, 0.14) * (1.2 + 0.8 * UV.y), vec3(0.02), bar); }"
+
 func _facade() -> void:
-	stonework.put_all(self, "facade", Transform3D.IDENTITY, {"stone": Color(0.78, 0.82, 0.86), "dark": Color(0.62, 0.66, 0.70)})
-	# Solid mass: the first tier either side of the portal, the portal piers, the tunnel and the sanctum wall.
-	_collide(Vector3(8.0, 6.0, 3.3), Vector3(8.0, 3.0, 2.05))
-	_collide(Vector3(8.0, 6.0, 3.3), Vector3(24.0, 3.0, 2.05))
+	for n in ["ruin_front_tier", "ruin_front_middle", "ruin_front_back"]:
+		stonework.put(self, "front", n, Transform3D.IDENTITY, RUIN_TINT)
+	for t in RuinShapes.TOPS.get("front", []):
+		_tops.append(Vector3(t[0], t[1], t[2]))
+	# Solid mass: the first tier (left; right with its breach), the wings, the portal piers, the sanctum wall.
+	_collide(Vector3(9.4, 6.0, 3.3), Vector3(7.3, 3.0, 2.05))
+	_collide(Vector3(5.4, 6.5, 3.3), Vector3(22.7, 3.25, 2.05))
+	_collide(Vector3(3.0, 3.0, 3.3), Vector3(26.9, 1.5, 2.05))
+	_collide(Vector3(2.6, 0.8, 1.4), Vector3(27.0, 0.4, 4.4))
+	_collide(Vector3(4.4, 12.0, 1.7), Vector3(2.6, 6.0, 4.55))
+	_collide(Vector3(3.2, 8.0, 1.5), Vector3(30.0, 4.0, 4.25))
 	for x in [12.95, 19.05]:
 		_collide(Vector3(1.9, 6.4, 3.0), Vector3(x, 3.2, 2.8))
 	_collide(Vector3(4.0, 5.5, 1.1), Vector3(16, 2.75, 0.95))
 	_collide(Vector3(14.0, 4.0, 2.4), Vector3(16, 8.0, 1.2), false)
 	# The sanctum glows through the inner door; the tunnel catches it.
-	_quad(Vector2(2.2, 3.1), Vector3(16, 1.55, 1.18), "shader_type spatial; render_mode unshaded; void fragment() { ALBEDO = vec3(1.0, 0.5, 0.16) * (1.6 + 0.6 * UV.y); }")
-	_lamp(Vector3(16, 2.4, 2.2), EMBER, 2.6, 7.0, true)
-	_lamp(Vector3(16, 4.6, 5.2), EMBER, 1.0, 5.0)
-	# Lit windows at the back of each recess.
-	for w in [[6.6, 1.9, 0.9, 1.9, 3.7], [9.6, 1.9, 0.9, 1.9, 3.7], [22.4, 1.9, 0.9, 1.9, 3.7], [25.4, 1.9, 0.9, 1.9, 3.7],
-			[11.5, 6.7, 0.8, 1.7, 2.4], [20.5, 6.7, 0.8, 1.7, 2.4], [14.2, 10.6, 0.7, 1.5, 1.4], [17.8, 10.6, 0.7, 1.5, 1.4]]:
-		_quad(Vector2(w[2] + 0.1, w[3] + 0.1), Vector3(w[0], w[1] + w[3] * 0.5, w[4] - 0.42), "shader_type spatial; render_mode unshaded; void fragment() { float bar = step(0.46, UV.x) * step(UV.x, 0.54); ALBEDO = mix(vec3(1.0, 0.48, 0.14) * (1.3 + 0.7 * UV.y), vec3(0.02), bar); }")
-	for p in [Vector3(8.1, 2.8, 4.6), Vector3(23.9, 2.8, 4.6)]:
+	_quad(Vector2(2.2, 3.1), Vector3(16, 1.55, 0.98), "shader_type spatial; render_mode unshaded; void fragment() { ALBEDO = vec3(1.0, 0.42, 0.12) * (0.55 + 0.6 * UV.y * UV.y); }")
+	_lamp(Vector3(16, 2.4, 2.2), EMBER, 1.6, 5.0, true)
+	_lamp(Vector3(16, 4.6, 5.2), EMBER, 0.5, 4.0)
+	# Lit rooms behind the windows.
+	for g in RuinShapes.GLOWS:
+		_quad(Vector2(g[2], g[3]), Vector3(g[0], g[1] + g[3] * 0.5 - 0.15, g[4]), GLOW_WINDOW)
+	for p in [Vector3(8.4, 2.8, 4.6), Vector3(23.6, 2.8, 4.6)]:
 		_lamp(p, EMBER, 1.3, 5.0)
-	# Banners: the great one hangs from the second tier's cornice above the portal.
-	_banner(Vector3(16.0, 7.6, 4.95), 2.1, 4.6)  # in front of the pediment
-	_banner(Vector3(5.6, 3.7, 3.82), 1.1, 3.4)
-	_banner(Vector3(26.4, 3.7, 3.82), 1.1, 3.4)
+	# Banners: the great one on the gate pylon, smaller ones on the two wings.
+	_banner(Vector3(16.0, 7.6, 4.95), 2.1, 4.6)
+	_banner(Vector3(2.4, 6.6, 5.52), 1.1, 3.4)
+	_banner(Vector3(30.0, 5.4, 5.12), 1.0, 3.0)
 	_lamp(Vector3(16, 8.0, 4.6), Color(1.0, 0.25, 0.2), 1.6, 5.0)
 	# The guardian: a giant carved head watching the court, on its pedestal.
+	_piece("ped_statue", Vector3(23.0, 6.0, 3.0), 0.0)
 	_scan("marble_bust_01", Vector3(23.0, 7.2, 3.0), -8.0, 11.5, _rock_mat(Color(0.42, 0.52, 0.48), 0.5))
 	_lamp(Vector3(21.2, 8.0, 5.0), Color(0.55, 0.8, 0.9), 1.4, 6.0)
 	for x in [7.0, 25.0]:
@@ -400,8 +414,14 @@ func _facade() -> void:
 		_piece("ped_statue", Vector3(x, 0.0, 4.9), 90.0 if x < 16 else -90.0)
 		_scan("gothic_statue", Vector3(x, 2.5, 4.9), 0.0, 1.7, _rock_mat(Color(0.55, 0.62, 0.60), 0.45))
 		_collide(Vector3(1.1, 2.6, 1.1), Vector3(x, 1.3, 4.9))
-	for f in [[8.1, 4.3, 0.9, 5.6], [21.8, 3.2, 1.0, 9.6], [13.4, 2.6, 1.0, 9.6], [6.0, 3.0, 1.4, 8.0], [26.8, 3.0, 2.0, 8.5]]:
-		_waterfall(f[0], f[1], f[2], f[3])
+	# The great cascade: from the broken arch at the back, through the gap in the middle range, over
+	# the first tier into the court. A second fall pours into the breach on the right.
+	_waterfall(9.8, -3.6, 3.4, 15.2, 9.4, 0.0, true)
+	_waterfall(9.95, 2.55, 3.0, 9.6, 5.9, 0.0, true)
+	_waterfall(9.95, 3.9, 3.6, 6.0, 0.0, 0.0, true)
+	_waterfall(25.9, 2.55, 1.4, 9.1, 3.0, 0.0, true)
+	_waterfall(27.0, 3.95, 1.6, 3.0, 0.0)
+	_waterfall(1.6, 5.6, 0.8, 10.5, 0.0)
 
 func _banner(pos: Vector3, w: float, h: float) -> void:
 	# One cloth sheet with folds and a sagging hem.
@@ -551,16 +571,15 @@ func _greenery() -> void:
 	var ivy_b: Array = []
 	for i in 10:
 		var z := 2.0 + i * 3.1
-		ivy_a.append(_xf(Vector3(0.7, rng.randf_range(5.6, 6.3), z), PI * 0.5, rng.randf_range(0.8, 1.2)))
-		ivy_a.append(_xf(Vector3(31.3, rng.randf_range(5.6, 6.3), z + 1.2), -PI * 0.5, rng.randf_range(0.8, 1.2)))
-	for p in [Vector3(7.5, 5.7, 3.95), Vector3(26.0, 5.7, 3.95), Vector3(13.0, 6.5, 4.5), Vector3(11.0, 9.6, 2.65), Vector3(21.0, 9.6, 2.65), Vector3(14.0, 13.0, 1.65), Vector3(18.5, 13.0, 1.65)]:
+		ivy_a.append(_xf(Vector3(0.45, rng.randf_range(4.9, 5.3), z), PI * 0.5, rng.randf_range(0.8, 1.2)))
+		ivy_a.append(_xf(Vector3(31.55, rng.randf_range(4.9, 5.3), z + 1.2), -PI * 0.5, rng.randf_range(0.8, 1.2)))
+	for p in [Vector3(7.2, 5.9, 3.8), Vector3(21.6, 6.4, 3.8), Vector3(12.6, 7.4, 4.42), Vector3(6.0, 10.6, 2.48), Vector3(22.2, 11.6, 2.48), Vector3(1.6, 10.4, 5.48), Vector3(29.4, 7.2, 5.08)]:
 		ivy_b.append(_xf(p, 0.0, rng.randf_range(0.9, 1.3)))
 	for x in [5.0, 27.0]:
 		ivy_a.append(_xf(Vector3(x, 3.45, 20.45), 0.0, 1.0))
 		ivy_b.append(_xf(Vector3(x - 1.5, 3.45, 9.55), PI, 1.0))
 	for i in 8:
-		ivy_b.append(_xf(Vector3(rng.randf_range(2.0, 30.0), 7.6, 0.75), 0.0, rng.randf_range(1.0, 1.5)))
-		ivy_b.append(_xf(Vector3(rng.randf_range(2.0, 30.0), 6.0, 31.3), PI, rng.randf_range(0.9, 1.3)))
+		ivy_b.append(_xf(Vector3(rng.randf_range(2.0, 30.0), 5.0, 31.55), PI, rng.randf_range(0.9, 1.3)))
 	_plants("leaf_ivy_a", ivy_a, Color(1, 1, 1), true)
 	_plants("leaf_ivy_b", ivy_b, Color(1, 1, 1), true)
 	# Moss cushions along wall feet, ledges and wall tops; grass in the joints near the edges.
@@ -572,8 +591,7 @@ func _greenery() -> void:
 			1: at.x = rng.randf_range(30.6, 31.4)
 			2: at.z = rng.randf_range(30.6, 31.4)
 			_:
-				# Ledges: the first tier's roof behind the cornice.
-				at = Vector3(rng.randf_range(4.5, 27.5), 6.0, rng.randf_range(2.6, 3.6))
+				at.z = rng.randf_range(4.0, 4.6)
 		moss.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(0.8, 1.6), 1.0, rng.randf_range(0.8, 1.6))), at))
 	# Weeds and moss in the broken tops of the ruins.
 	var top_moss: Array = []
@@ -601,8 +619,8 @@ func _greenery() -> void:
 	tufts.append_array(top_grass)
 	_plants("leaf_grass", tufts)
 	var ferns: Array = []
-	for p in [Vector3(1.6, 0, 5.0), Vector3(30.3, 0, 4.6), Vector3(1.5, 0, 29.0), Vector3(30.4, 0, 30.0), Vector3(3.4, 0, 5.4), Vector3(23.0, 0, 30.6), Vector3(1.4, 0, 9.0),
-			Vector3(1.2, 0, 21.5), Vector3(30.8, 0, 21.0), Vector3(30.9, 0, 26.0), Vector3(4.2, 0, 4.6), Vector3(27.8, 0, 4.6), Vector3(12.6, 0, 4.9), Vector3(19.4, 0, 5.0)]:
+	for p in [Vector3(1.2, 0, 6.1), Vector3(30.6, 0, 5.7), Vector3(1.5, 0, 29.0), Vector3(30.4, 0, 30.0), Vector3(5.4, 0, 5.9), Vector3(23.0, 0, 30.6), Vector3(1.4, 0, 9.0),
+			Vector3(1.2, 0, 21.5), Vector3(30.8, 0, 21.0), Vector3(30.9, 0, 26.0), Vector3(5.8, 0, 4.4), Vector3(28.2, 0, 5.7), Vector3(12.6, 0, 4.9), Vector3(19.4, 0, 5.0)]:
 		ferns.append(_xf(p, rng.randf() * TAU, rng.randf_range(0.9, 1.4)))
 	_plants("leaf_fern_a", ferns, Color.WHITE, true)
 	var small: Array = []
@@ -613,7 +631,7 @@ func _greenery() -> void:
 			s.origin.x = 1.2 if i % 2 else 30.8
 			small[small.size() - 1] = s
 	_plants("leaf_fern_b", small)
-	_plants("leaf_bush", [_xf(Vector3(2.2, 0, 3.2), 0.3, 1.2), _xf(Vector3(29.8, 0, 3.0), 2.0, 1.1), _xf(Vector3(2.0, 0, 31.0), 1.0, 1.0), _xf(Vector3(30.0, 0, 31.0), 4.0, 1.2)], Color.WHITE, true)
+	_plants("leaf_bush", [_xf(Vector3(1.1, 0, 6.8), 0.3, 1.0), _xf(Vector3(31.0, 0, 6.2), 2.0, 1.0), _xf(Vector3(2.0, 0, 31.0), 1.0, 1.0), _xf(Vector3(30.0, 0, 31.0), 4.0, 1.2)], Color.WHITE, true)
 	for p in [Vector3(4.6, 0, 30.6), Vector3(27.0, 0, 31.0)]:
 		_scan("fern_02", p, rng.randf() * 360.0, 0.9)
 	# Fallen stone and mossy rock, so no edge is a clean line.
@@ -629,7 +647,7 @@ func _greenery() -> void:
 			var name := "ruin_block_%d" % (rng.randi() % 6)
 			var b := Basis.from_euler(Vector3(rng.randf_range(-0.25, 0.25), rng.randf() * TAU, rng.randf_range(-0.25, 0.25))).scaled(Vector3.ONE * rng.randf_range(0.6, 1.2))
 			stonework.put(self, "ruins", name, Transform3D(b, at), RUIN_TINT)
-	for p in [Vector3(2.0, 0, 3.0), Vector3(29.5, 0, 3.5), Vector3(8.0, 0, 30.8), Vector3(19.0, 0, 30.8)]:
+	for p in [Vector3(1.0, 0, 7.4), Vector3(30.9, 0, 7.0), Vector3(8.0, 0, 30.8), Vector3(19.0, 0, 30.8)]:
 		_scan("rock_moss_set_02", p, rng.randf() * 360.0, 0.7)
 	_scan("root_cluster_01", Vector3(2.0, 0, 30.0), 40.0, 0.8)
 	_scan("rock_moss_set_01", Vector3(28.5, 0, 30.5), 0.0, 0.55)
