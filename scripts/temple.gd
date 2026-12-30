@@ -439,7 +439,7 @@ func _cliffs() -> void:
 const GLOW_WINDOW := "shader_type spatial; render_mode unshaded; void fragment() { float bar = step(0.47, UV.x) * step(UV.x, 0.53); ALBEDO = mix(vec3(1.0, 0.48, 0.14) * (1.2 + 0.8 * UV.y), vec3(0.02), bar); }"
 
 func _facade() -> void:
-	for n in ["ruin_front_tier", "ruin_front_middle", "ruin_front_back"]:
+	for n in ["ashlar_sanctuary", "carved_sanctuary"]:
 		stonework.put(self, "front", n, Transform3D.IDENTITY, RUIN_TINT)
 	for t in RuinShapes.TOPS.get("front", []):
 		_tops.append(Vector3(t[0], t[1], t[2]))
@@ -451,23 +451,23 @@ func _facade() -> void:
 	_collide(Vector3(4.4, 12.0, 1.7), Vector3(2.6, 6.0, 4.55))
 	_collide(Vector3(3.2, 8.0, 1.5), Vector3(30.0, 4.0, 4.25))
 	for x in [12.95, 19.05]:
-		_collide(Vector3(1.9, 6.4, 3.0), Vector3(x, 3.2, 2.8))
+		_collide(Vector3(1.9, 10.8, 3.51), Vector3(x, 5.4, 3.04))
 	_collide(Vector3(4.0, 5.5, 1.1), Vector3(16, 2.75, 0.95))
-	_collide(Vector3(14.0, 4.0, 2.4), Vector3(16, 8.0, 1.2), false)
+	_collide(Vector3(9.0, 3.0, 3.84), Vector3(16, 10.38, 2.4), false)
 	# The sanctum glows through the inner door; the tunnel catches it.
 	_quad(Vector2(2.2, 3.1), Vector3(16, 1.55, 0.98), "shader_type spatial; render_mode unshaded; void fragment() { ALBEDO = vec3(1.0, 0.42, 0.12) * (0.55 + 0.6 * UV.y * UV.y); }")
 	_lamp(Vector3(16, 2.4, 2.2), EMBER, 1.6, 5.0, true)
-	_lamp(Vector3(16, 4.6, 5.2), EMBER, 0.5, 4.0)
+	_lamp(Vector3(16.6, 6.1, 3.3), EMBER, 1.8, 5.4)
 	# Lit rooms behind the windows.
 	for g in RuinShapes.GLOWS:
 		_quad(Vector2(g[2], g[3]), Vector3(g[0], g[1] + g[3] * 0.5 - 0.15, g[4]), GLOW_WINDOW)
 	for p in [Vector3(8.4, 2.8, 4.6), Vector3(23.6, 2.8, 4.6)]:
 		_lamp(p, EMBER, 1.3, 5.0)
 	# Banners: the great one on the gate pylon, smaller ones on the two wings.
-	_banner(Vector3(16.0, 7.6, 4.95), 2.1, 4.6)
-	_banner(Vector3(2.4, 6.6, 5.52), 1.1, 3.4)
-	_banner(Vector3(30.0, 5.4, 5.12), 1.0, 3.0)
-	_lamp(Vector3(16, 8.0, 4.6), Color(1.0, 0.25, 0.2), 1.6, 5.0)
+	_banner(Vector3(14.66, 8.12, 5.51), 2.54, 6.55)
+	_banner(Vector3(2.4, 8.6, 5.78), 1.1, 3.4)
+	_banner(Vector3(30.0, 5.4, 5.65), 1.0, 3.0)
+	_lamp(Vector3(14.1, 8.7, 7.6), Color(1.0, 0.71, 0.49), 0.57, 5.0)
 	# The guardian: a giant carved head watching the court, on its pedestal.
 	_piece("ped_statue", Vector3(23.0, 6.0, 3.0), 0.0)
 	_scan("marble_bust_01", Vector3(23.0, 7.2, 3.0), -8.0, 11.5, _rock_mat(Color(0.42, 0.52, 0.48), 0.5))
@@ -493,16 +493,16 @@ func _banner(pos: Vector3, w: float, h: float) -> void:
 	# One cloth sheet with folds and a sagging hem.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var nx := 14
-	var ny := 10
+	var nx := 41
+	var ny := 22
 	var pts := []
 	for i in nx + 1:
 		var row := []
 		for j in ny + 1:
 			var u := float(i) / nx
 			var v := float(j) / ny
-			var fold := sin(u * TAU * 2.5 + 0.7) * 0.05 * (0.4 + v)
-			var hem := -0.12 * sin(u * PI) * pow(v, 4.0)
+			var fold := (sin(u * TAU * 3.5 + 0.7 + v) + 0.38 * sin(u * 56.0 - v * 4.0)) * 0.086 * (0.5 + v)
+			var hem := h * (0.18 * absf(2.0 * u - 1.0) + 0.042 * sin(i * 4.7) + (0.13 if i % 7 == 2 else 0.0)) * pow(v, 6.0)
 			row.append(Vector3((u - 0.5) * w * (1.0 - 0.06 * v), h * 0.5 - v * h + hem, fold))
 		pts.append(row)
 	for i in nx:
@@ -514,12 +514,23 @@ func _banner(pos: Vector3, w: float, h: float) -> void:
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var cloth := StandardMaterial3D.new()
-	cloth.albedo_color = BANNER
-	cloth.roughness = 0.85
-	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
-	cloth.backlight_enabled = true
-	cloth.backlight = Color(0.3, 0.02, 0.02)
+	var cloth := ShaderMaterial.new()
+	cloth.shader = Shader.new()
+	cloth.shader.code = """
+shader_type spatial;
+render_mode cull_disabled;
+void fragment() {
+	vec2 p = vec2(abs(UV.x-0.5), (UV.y-0.435)*2.45);
+	float spear = step(p.x,0.052-abs(p.y)*0.11);
+	float feather = 1.0-smoothstep(0.013,0.023,abs(p.y+p.x*1.22-0.15)-p.x*0.134);
+	float plume = feather*step(p.x,.332)*step(.058,p.x);
+	float lower = (1.0-smoothstep(.022,.04,abs(p.y+p.x*1.26-.29)))*step(p.x,.181)*step(.05,p.x);
+	float ink = max(max(plume,lower),spear);
+	ALBEDO = mix(vec3(.215,.012,.009),vec3(.67,.54,.43),ink);
+	EMISSION = vec3(.105,.074,.06)*ink;
+	ROUGHNESS = .9;
+}
+"""
 	mi.material_override = cloth
 	mi.position = pos
 	add_child(mi)
@@ -534,14 +545,6 @@ func _banner(pos: Vector3, w: float, h: float) -> void:
 	rod.position = pos + Vector3(0, h * 0.5, 0.02)
 	rod.material_override = _paint(Color(0.12, 0.09, 0.06), 0.4, 0.7)
 	add_child(rod)
-	# Emblem: a pale winged spear.
-	var pale := _paint(Color(0.85, 0.8, 0.74), 0.6, 0.0, 0.25)
-	var k := MK.new()
-	k.block(pale, Vector3(0, 0, 0), Vector3(w * 0.07, h * 0.3, 0.02))
-	for side in [-1.0, 1.0]:
-		k.block(pale, Vector3(side * w * 0.17, h * 0.05, 0), Vector3(w * 0.3, h * 0.045, 0.02), Vector3(0, 0, side * 0.75))
-		k.block(pale, Vector3(side * w * 0.12, -h * 0.02, 0), Vector3(w * 0.2, h * 0.035, 0.02), Vector3(0, 0, side * 0.75))
-	_place(k, pos + Vector3(0, h * 0.08, 0.08))
 
 ## Roofed side chambers. Stone needs explosives, the wooden screens can be shot through.
 func _chambers() -> void:
