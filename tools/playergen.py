@@ -2,7 +2,7 @@
 
     python playergen.py <makehuman-data-dir> <out-dir>
 
-Writes hand.glb (one skinned arm: gloved right hand and sleeved forearm) and the four guns.
+Writes the four guns. hand.glb comes from tools/mannyarms.py.
 The hand mesh, skeleton and weights come from MakeHuman's base mesh (CC0).
 Everything is authored in the game's space: -Z forward, +Y up, metres.
 """
@@ -930,4 +930,4 @@ carbine()
 heavy()
 sniper()
 pistol()
-hand()
+# hand.glb is now the UE5 mannequin arm, built by tools/mannyarms.py; hand() here would overwrite it.
