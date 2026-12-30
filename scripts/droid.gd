@@ -545,7 +545,12 @@ func _think() -> void:
 					set_state(S.PATROL)
 				else:
 					_search_left -= 1
-					go(global_position + Vector3(randf_range(-3.5, 3.5), 0, randf_range(-3.5, 3.5)))
+					# Only spots on a floor at this height: never out over a roof edge.
+					for i in 8:
+						var look: Vector3 = global_position + Vector3(randf_range(-3.5, 3.5), 0, randf_range(-3.5, 3.5))
+						if nav.walkable(look):
+							go(look)
+							break
 					state_time = 0.0
 
 ## Somewhere nearby that the threat cannot see. Holding cover prefers a spot with a way to peek.

@@ -17,6 +17,9 @@ var screen_fx := true
 ## between them (stairs, ramps, planks) as {"a": Vector3, "b": Vector3} foot and head points.
 var floors: Array = []
 var links: Array = []
+## Things on upper floors and roofs that droids walk around, as {"rect": Rect2, "y": height}.
+## (props does the same job at ground level.)
+var blockers: Array = []
 var objective := "CLEAR THE RAMEN BAR"
 
 const PUDDLE := """

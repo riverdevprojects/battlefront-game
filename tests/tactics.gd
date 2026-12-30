@@ -27,7 +27,7 @@ func _run() -> void:
 	await process_frame
 	# A yard, a 3.2 m roof beside it and a 36 degree stair ramp up to the roof.
 	var src := GDScript.new()
-	src.source_code = "extends Node3D\nvar floors := []\nvar links := []\n"
+	src.source_code = "extends Node3D\nvar floors := []\nvar links := []\nvar props := []\nvar blockers := []\n"
 	src.reload()
 	var level: Node3D = src.new()
 	root.add_child(level)
@@ -39,12 +39,16 @@ func _run() -> void:
 	_box(level, Vector3(1.0, 1.0, 1.0), Vector3(4, 0.5, 5))
 	level.floors = [{"rect": Rect2(0, 0, 20, 10), "y": 0.0}, {"rect": Rect2(12, 0, 8, 10), "y": 3.2}]
 	level.links = [{"a": Vector3(12 - run - 0.2, 0, 5), "b": Vector3(12.3, 3.2, 5)}]
+	_box(level, Vector3(1.2, 0.05, 1.2), Vector3(14, 3.95, 2))  # a table top on the roof
+	level.blockers = [{"rect": Rect2(17, 1, 1, 1), "y": 3.2}]
 	var nav = load("res://scripts/nav_levels.gd").new()
 	nav.bake(level, [])
 	var up: PackedVector3Array = nav.path(Vector3(2, 0, 2), Vector3(17, 3.2, 8))
 	check(up.size() > 0 and up[up.size() - 1].distance_to(Vector3(17, 3.2, 8)) < 0.6, "path climbs the stairs to the roof")
 	check(not nav.walkable(Vector3(4, 0, 5)) and nav.walkable(Vector3(2, 0, 2)), "a crate blocks, open ground does not")
 	check(absf(nav.ground(Vector3(17, 4.0, 5)).y - 3.2) < 0.01 and absf(nav.ground(Vector3(17, 0.1, 5)).y) < 0.01, "ground() picks the right storey")
+	check(not nav.walkable(Vector3(14, 3.2, 2)), "a thin table top blocks")
+	check(not nav.walkable(Vector3(17.5, 3.2, 1.5)) and nav.walkable(Vector3(17.5, 0, 1.5)), "a roof blocker blocks only its own storey")
 	# A droid actually walks it.
 	await physics_frame
 	var droid = load("res://scripts/droid.gd").new()

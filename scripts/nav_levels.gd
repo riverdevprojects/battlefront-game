@@ -19,6 +19,10 @@ func bake(level: Node3D, p_walls: Array) -> void:
 				if r.has_point(Vector2(x + 0.5, z + 0.5) * CELL) and _at(Vector2i(x, z), y, 0.2) < 0:
 					_add(Vector3((x + 0.5) * CELL, y, (z + 0.5) * CELL))
 	_block_boxes(level)
+	for prop in level.get("props") if level.get("props") != null else []:
+		_block_rect(prop, 0.0)
+	for b in level.get("blockers") if level.get("blockers") != null else []:
+		_block_rect(b.rect, b.y)
 	# Join neighbours on the same floor. No cutting across corners of blocked cells.
 	for c in _cells:
 		for id in _cells[c]:
@@ -69,6 +73,15 @@ func _link(a: Vector3, b: Vector3) -> void:
 					if id not in chain and not astar.is_point_disabled(id) and absf(q.y - p.y) < 0.3 and q.distance_to(p) < 0.9:
 						astar.connect_points(end, id)
 
+func _block_rect(rect: Rect2, y: float) -> void:
+	var box := rect.grow(BODY)
+	for x in range(floori(box.position.x / CELL), ceili(box.end.x / CELL)):
+		for z in range(floori(box.position.y / CELL), ceili(box.end.y / CELL)):
+			if box.has_point(Vector2(x + 0.5, z + 0.5) * CELL):
+				var id := _at(Vector2i(x, z), y, 0.2)
+				if id >= 0:
+					astar.set_point_disabled(id, true)
+
 ## Disable points where a box stands between knee and head height. Walls are handled in refresh().
 func _block_boxes(level: Node3D) -> void:
 	for node in level.find_children("*", "CollisionShape3D", true, false):
@@ -81,11 +94,20 @@ func _block_boxes(level: Node3D) -> void:
 		var bounds := xf * AABB(-half, half * 2.0)
 		var inverse := xf.affine_inverse()
 		var grown := half + Vector3(BODY, 0, BODY)
+		var upright := absf(xf.basis.y.normalized().y) > 0.999
 		for x in range(floori((bounds.position.x - BODY) / CELL), ceili((bounds.end.x + BODY) / CELL)):
 			for z in range(floori((bounds.position.z - BODY) / CELL), ceili((bounds.end.z + BODY) / CELL)):
 				for id in _cells.get(Vector2i(x, z), []):
 					var p := astar.get_point_position(id)
-					for h in [0.4, 0.9, 1.5]:
+					if upright:
+						# Anything between shin and head height, however thin.
+						if bounds.position.y > p.y + 1.6 or bounds.end.y < p.y + 0.35:
+							continue
+						var l: Vector3 = inverse * Vector3(p.x, bounds.get_center().y, p.z)
+						if absf(l.x) <= grown.x and absf(l.z) <= grown.z:
+							astar.set_point_disabled(id, true)
+						continue
+					for h in [0.4, 0.65, 0.9, 1.2, 1.5]:
 						var l: Vector3 = inverse * (p + Vector3.UP * h)
 						if absf(l.x) <= grown.x and absf(l.y) <= grown.y and absf(l.z) <= grown.z:
 							astar.set_point_disabled(id, true)
@@ -107,7 +129,7 @@ func refresh() -> void:
 					if not box.has_point(Vector2(x + 0.5, z + 0.5) * CELL):
 						continue
 					for id in _cells.get(Vector2i(x, z), []):
-						if absf(astar.get_point_position(id).y - w.position.y) < 1.5 and not astar.is_point_disabled(id):
+						if absf(astar.get_point_position(id).y - w.position.y) < 0.4 and not astar.is_point_disabled(id):
 							astar.set_point_disabled(id, true)
 							_wall_points.append(id)
 
