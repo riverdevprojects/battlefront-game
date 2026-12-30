@@ -190,6 +190,16 @@ func _run() -> void:
 	check(slid, "crouch after a jump slides on landing")
 	for a in ["forward", "sprint", "crouch"]:
 		Input.action_release(a)
+	# Ctrl is a toggle: tap to crouch, tap again to stand.
+	player.position = Vector3(17.5, 0.05, 15.0)
+	await frames(90)
+	check(player.crouch < 0.1, "a slide leaves you standing (%.2f)" % player.crouch)
+	for want in [1.0, 0.0]:
+		Input.action_press("crouch")
+		await frames(3)
+		Input.action_release("crouch")
+		await frames(40)
+		check(absf(player.crouch - want) < 0.05, "tapping Ctrl %s" % ("crouches" if want > 0.5 else "stands up again"))
 
 	# F sticks, F again blows.
 	player.position = Vector3(2.7, 0.05, 6.8)

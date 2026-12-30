@@ -38,6 +38,7 @@ var slide := 0.0
 var _slide_queued := false
 var _slide_dir := Vector3.ZERO
 var _was_crouch := false
+var _crouched := false   # Ctrl toggles this; a slide does not
 var _was_sprinting := false
 var _rmb := false
 var _ctrl_fire := false
@@ -160,18 +161,29 @@ func _physics_process(delta: float) -> void:
 			reserve[weapon] -= take
 			Fx.play("click")
 	var input := Input.get_vector("left", "right", "forward", "back")
-	var crouching := Input.is_action_pressed("crouch")
-	var crouch_pressed := crouching and not _was_crouch
-	_was_crouch = crouching
+	var held := Input.is_action_pressed("crouch")
+	var crouch_pressed := held and not _was_crouch
+	_was_crouch = held
 	# Slide: crouch while sprinting, or crouch in the air to slide as you land.
 	if crouch_pressed:
 		if not is_on_floor():
 			_slide_queued = true
+			_crouched = false
 		elif _was_sprinting:
 			start_slide()
+			_crouched = slide <= 0.0   # too slow to slide: just crouch
+		else:
+			_crouched = not _crouched
 	if _slide_queued and is_on_floor():
 		_slide_queued = false
 		start_slide()
+		_crouched = slide <= 0.0
+	# Sprinting or jumping stands you up.
+	var stood := false
+	if _crouched and (Input.is_action_just_pressed("sprint") or Input.is_action_just_pressed("jump")):
+		_crouched = false
+		stood = Input.is_action_just_pressed("jump")
+	var crouching := _crouched
 	slide = maxf(0.0, slide - delta)
 	var low := crouching or slide > 0.0
 	crouch = move_toward(crouch, 1.0 if low else 0.0, delta * (9.0 if slide > 0.0 else 5.0))
@@ -196,7 +208,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = _slide_dir.x * push
 		velocity.z = _slide_dir.z * push
 	velocity.y = velocity.y - 14.0 * delta if not is_on_floor() else 0.0
-	if Input.is_action_just_pressed("jump") and is_on_floor() and (not crouching or slide > 0.0):
+	if Input.is_action_just_pressed("jump") and not stood and is_on_floor() and (not crouching or slide > 0.0):
 		slide = 0.0
 		velocity.y = 4.6
 	move_and_slide()

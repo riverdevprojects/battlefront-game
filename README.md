@@ -12,7 +12,7 @@ Two levels so far: the flooded temple (opens by default, still being built up) a
 ## Controls
 | Key | Does |
 |---|---|
-| WASD, Shift, Ctrl (or C), Space | move, sprint (loud), crouch (quiet), jump |
+| WASD, Shift, Ctrl (or C), Space | move, sprint (loud), crouch on/off (quiet), jump |
 | Ctrl while sprinting, or in the air | slide (on landing) |
 | Q / E | lean |
 | Left / right click, R | fire, aim, reload |
