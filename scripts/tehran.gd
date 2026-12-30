@@ -42,6 +42,9 @@ class Geo:
 	var base := 0.0  # foot height for the weathering shader (damp at the foot of a wall)
 
 	func buf(key: String) -> Buf:
+		if key == "ceiling": key = "whitewall"
+		if key == "bitumen": key = "roof"
+		if key == "parquet": key = "terrazzo"
 		var b: Buf = bufs.get(key)
 		if b == null:
 			b = Buf.new()
@@ -308,8 +311,34 @@ func _commit(g: Geo, name: String, shadows := true, vis_end := 0.0) -> MeshInsta
 	var mi := MeshInstance3D.new()
 	mi.name = name
 	mi.mesh = g.commit(_mat)
-	if not shadows:
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if shadows:
+		# Render a single untextured depth surface per block instead of re-submitting
+		# all finish materials on every cascade. The triangles retain window holes.
+		var positions := PackedVector3Array()
+		for key in g.bufs:
+			positions.append_array(g.bufs[key].v)
+		var depth := MeshInstance3D.new()
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = positions
+		depth.mesh = ArrayMesh.new()
+		depth.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		depth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		mi.add_child(depth)
+		if name.begins_with("B") or name in ["Walls", "W1", "SHED"]:
+			var oi := OccluderInstance3D.new()
+			var oc := ArrayOccluder3D.new()
+			var idx := PackedInt32Array()
+			# Exclude fine chamfers from CPU rasterisation.
+			for i in range(0, positions.size(), 3):
+				if (positions[i+1]-positions[i]).cross(positions[i+2]-positions[i]).length_squared() > 0.035:
+					idx.append(i)
+					idx.append(i+1)
+					idx.append(i+2)
+			oc.set_arrays(positions, idx)
+			oi.occluder = oc
+			mi.add_child(oi)
 	if vis_end > 0.0:
 		mi.visibility_range_end = vis_end
 		mi.visibility_range_end_margin = vis_end * 0.1
@@ -861,7 +890,7 @@ func _steel_stair(a: Vector3, top: Vector3, b: Vector3, width := 1.0) -> void:
 
 ## Two scaffold boards laid across a gap between roofs at the same height.
 func _plank(a: Vector3, b: Vector3) -> void:
-	var g := Geo.new()
+	var g := _walkways
 	var d := b - a
 	var dir := Vector3(d.x, 0, d.z).normalized()
 	var side := Vector3(-dir.z, 0, dir.x)
@@ -871,7 +900,7 @@ func _plank(a: Vector3, b: Vector3) -> void:
 		var xf := Transform3D(Basis(side, Vector3.UP, dir).rotated(dir, s * 0.05), mid)
 		g.obox("plank", xf, Vector3(0.38, 0.04, length + 0.3 + s))
 	_shape(Vector3(0.8, 0.04, length + 0.2) if absf(dir.z) > 0.5 else Vector3(length + 0.2, 0.04, 0.8), (a + b) * 0.5 + Vector3(0, 0.02, 0))
-	_commit(g, "Plank")
+
 	_link(a - dir * 0.45, b + dir * 0.45)
 
 ## Courtyard and yard wall with gates (gaps [from, to] in world coordinate along the wall).
@@ -980,9 +1009,9 @@ func _environment() -> void:
 	sun.light_energy = 2.6
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.2
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 90.0
-	sun.directional_shadow_split_1 = 0.06
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 41.0
+	sun.directional_shadow_split_1 = 0.26
 	sun.directional_shadow_split_2 = 0.18
 	sun.directional_shadow_split_3 = 0.45
 	sun.shadow_bias = 0.04
@@ -1005,7 +1034,7 @@ func _ground() -> void:
 		g.box("roof", Vector3(y.get_center().x, -0.045, y.get_center().y), Vector3(y.size.x, 0.1, y.size.y), 4)
 	# Under everything else (inside solid blocks, beyond the map).
 	g.box("alley", Vector3(32, -0.08, 24), Vector3(400, 0.1, 400), 4)
-	_commit(g, "Ground")
+	_commit(g, "Ground", false)
 	# Invisible walls round the map, high enough that nobody steps off a roof edge.
 	for w in [[Vector3(0.4, 40, 50), Vector3(-0.2, 20, 24)], [Vector3(0.4, 40, 50), Vector3(64.2, 20, 24)],
 			[Vector3(66, 40, 0.4), Vector3(32, 20, -0.2)], [Vector3(66, 40, 0.4), Vector3(32, 20, 48.2)]]:
@@ -1035,6 +1064,8 @@ func _yards() -> void:
 	_lot_wall(g, Vector2(33, 0.15), Vector2(43, 0.15), [], 3.4)
 	_commit(g, "Walls")
 
+var _walkways := Geo.new()
+
 func _roof_links() -> void:
 	# Planks across the alleys between roofs at 9.6 m.
 	var y := 3 * STOREY
@@ -1044,6 +1075,7 @@ func _roof_links() -> void:
 	_plank(Vector3(29.65, y, 30.0), Vector3(33.35, y, 30.0))
 	_plank(Vector3(46.65, y, 31.0), Vector3(49.85, y, 31.0))
 	_plank(Vector3(57.0, y, 21.65), Vector3(57.0, y, 25.85))
+	_commit(_walkways, "Walkways")
 	# Steel stairs from the two-storey roofs up to the three-storey ones.
 	var lo := 2 * STOREY
 	_steel_stair(Vector3(14.6, lo, 7.5), Vector3(10.35, y, 7.5), Vector3(9.25, y, 7.5))
