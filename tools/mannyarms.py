@@ -53,7 +53,7 @@ def ours(i):
 
 
 verts = data["vertices"]  # already right handed in the export
-vw = {}
+vw, upw = {}, {}
 for (v, b), w in zip(data["indices"].tolist(), data["weights"].tolist()):
     if b >= len(bones) or v >= len(verts):
         raise SystemExit("indices are not (vertex, bone): %d %d" % (v, b))
@@ -61,6 +61,8 @@ for (v, b), w in zip(data["indices"].tolist(), data["weights"].tolist()):
     if o:
         vw.setdefault(v, {}).setdefault(o, 0.0)
         vw[v][o] += w
+        if not under(b, "lowerarm_r") and o == "arm":
+            upw[v] = upw.get(v, 0.0) + w
 
 wrist = where["hand_r"]
 fwd = (where["middle_01_r"] - wrist).normalized()
@@ -82,6 +84,21 @@ elbow = to_hand(where["lowerarm_r"]).normalized()
 straight = elbow.rotation_difference(Vector((0, 0, 1)))
 
 
+# Epic's bind pose has a bent elbow. One bone drives the whole arm here, so a bent elbow would
+# stick out in whatever direction the hand is rolled: straighten the upper arm onto the forearm.
+ELBOW = to_hand(where["lowerarm_r"])
+unbend = (to_hand(where["upperarm_r"]) - ELBOW).rotation_difference(ELBOW)
+
+
+def straighten(p, up):
+    return p.lerp(ELBOW + unbend @ (p - ELBOW), up)
+
+
+def upper(v):
+    """How much of a vertex follows the upper arm rather than the forearm or hand."""
+    return upw.get(v, 0.0) / sum(vw[v].values())
+
+
 def posed(p, share):
     return p.lerp(straight @ p, share)
 
@@ -94,7 +111,7 @@ used = sorted({i for t in tris for i in t})
 index = {v: n for n, v in enumerate(used)}
 for v in used:
     share = vw[v].get("arm", 0.0) / sum(vw[v].values())
-    pos[v] = posed(to_hand(verts[v].tolist()), share)
+    pos[v] = posed(straighten(to_hand(verts[v].tolist()), upper(v)), share)
 
 
 def B(g):
@@ -117,6 +134,7 @@ for t in tris:
         parent[find(v)] = find(t[0])
 shells = Counter(find(t[0]) for t in tris)
 print("verts", len(used), "tris", len(tris), "shells", len(shells), shells.most_common(30))
+print("elbow bend removed %.0f deg" % np.degrees(unbend.angle))
 print("length to elbow %.3f, hand %.3f" % (to_hand(where["lowerarm_r"]).length, to_hand(where["middle_01_r"]).length))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -147,7 +165,7 @@ for n, t in zip(keep_t, tris):
         d = Vector(corner[n][c].tolist())
         g = Vector((d.dot(x), d.dot(y), d.dot(z)))
         share = vw[v].get("arm", 0.0) / sum(vw[v].values())
-        normals.append(B(posed(g, share)).normalized())
+        normals.append(B(posed(g.lerp(unbend @ g, upper(v)), share)).normalized())
 # The pieces of the right arm, by triangle count: palm, elbow and finger pads are the dark
 # parts of the stock mannequin; the two long plates are the arm itself.
 JOINTS, ARMS = {2352, 1668, 334, 320}, {4093, 2544, 2742}
