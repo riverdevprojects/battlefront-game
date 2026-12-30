@@ -35,6 +35,8 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.05, 0.02, player.hurt * 0.5))
 	_status()
 	_minimap()
+	if player.notice_time > 0.0:
+		_text(player.notice, Vector2(c.x, c.y + 110), 22, Color(0.55, 1.0, 0.65), true)
 	if Fx.masked():
 		_text("NOISE COVER: move now", Vector2(c.x, 80), 26, Color(1.0, 0.75, 0.25), true)
 	if player.blocked and player.alive:

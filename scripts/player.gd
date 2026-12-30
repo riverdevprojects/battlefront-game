@@ -16,6 +16,8 @@ var camera: Camera3D
 var view: Node3D
 var health := 100.0
 var armor := 0.0
+var notice := ""   # short message on screen, e.g. what a med kit gave
+var notice_time := 0.0
 var weapon := 0
 var ammo: Array[int] = []
 var reserve: Array[int] = []
@@ -142,6 +144,7 @@ func start_reload() -> void:
 
 func _physics_process(delta: float) -> void:
 	hurt = maxf(0.0, hurt - delta)
+	notice_time = maxf(0.0, notice_time - delta)
 	hit_marker = maxf(0.0, hit_marker - delta)
 	cooldown = maxf(0.0, cooldown - delta)
 	if not alive:
@@ -349,6 +352,13 @@ func collect(kind: String) -> bool:
 			if health >= 100.0:
 				return false
 			health = minf(100.0, health + 45.0)
+		"heal":
+			if health >= 100.0:
+				return false
+			var gained := minf(100.0 - health, randi_range(20, 100))
+			health += gained
+			notice = "MED KIT  +%d HEALTH" % int(round(gained))
+			notice_time = 2.0
 		"armor":
 			if armor >= 75.0:
 				return false

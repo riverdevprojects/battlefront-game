@@ -93,11 +93,19 @@ func _ready() -> void:
 		droids.append(d)
 		d.destroyed.connect(_on_destroyed)
 	squad.droids = droids
-	for p in level.pickups:
+	for p in level.pickups + (_scatter_heals() if map == "tehran" else []):
 		var node := Node3D.new()
 		node.position = p[1]
-		var col: Color = {"stim": Color(0.25, 1.0, 0.45), "armor": Color(0.3, 0.65, 1.0), "ammo": Color(1.0, 0.75, 0.2)}[p[0]]
-		Fx.box(node, Vector3(0.3, 0.2, 0.22), Vector3.ZERO, Fx.mat(col, 0.4, 0.3, 1.2))
+		var col: Color = {"heal": Color(0.92, 0.94, 0.92), "stim": Color(0.25, 1.0, 0.45), "armor": Color(0.3, 0.65, 1.0), "ammo": Color(1.0, 0.75, 0.2)}[p[0]]
+		Fx.box(node, Vector3(0.3, 0.2, 0.22), Vector3.ZERO, Fx.mat(col, 0.4, 0.3, 0.5 if p[0] == "heal" else 1.2))
+		if p[0] == "heal":
+			# A red cross on the lid and both faces, so a med kit reads at a glance.
+			var red := Fx.mat(Color(0.95, 0.08, 0.06), 0.4, 0.1, 1.2)
+			for bar in [Vector3(0.16, 0.012, 0.05), Vector3(0.05, 0.012, 0.16)]:
+				Fx.box(node, bar, Vector3(0, 0.103, 0), red)
+			for side in [-0.113, 0.113]:
+				Fx.box(node, Vector3(0.14, 0.045, 0.008), Vector3(0, 0, side), red)
+				Fx.box(node, Vector3(0.045, 0.14, 0.008), Vector3(0, 0, side), red)
 		add_child(node)
 		pickups.append([p[0], node])
 	var layer := CanvasLayer.new()
@@ -106,6 +114,27 @@ func _ready() -> void:
 	hud.player = player
 	hud.game = self
 	layer.add_child(hud)
+
+const HEALS := 12
+
+## Med kits at random spots the player can walk to, on any floor, well apart from each other.
+func _scatter_heals() -> Array:
+	var out: Array = []
+	var home: Vector3 = level.player_spawn
+	for attempt in 6000:
+		if out.size() >= HEALS:
+			break
+		var p := Vector3(randf_range(2.0, level.extent.x - 2.0), [0.0, 3.2, 6.4, 9.6].pick_random(), randf_range(2.0, level.extent.y - 2.0))
+		var open := p.distance_to(home) > 8.0
+		for o in [Vector3.ZERO, Vector3(0.6, 0, 0), Vector3(-0.6, 0, 0), Vector3(0, 0, 0.6), Vector3(0, 0, -0.6)]:
+			open = open and nav.walkable(p + o)
+		if not open or out.any(func(h): return h[1].distance_to(p) < 10.0):
+			continue
+		var way: PackedVector3Array = nav.path(p, home)
+		if way.is_empty() or way[way.size() - 1].distance_to(home) > 1.0:
+			continue
+		out.append(["heal", p + Vector3.UP * 0.4])
+	return out
 
 func _on_destroyed(_d) -> void:
 	if droids_left() == 0 and result == "":

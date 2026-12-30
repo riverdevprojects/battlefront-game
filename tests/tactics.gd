@@ -111,5 +111,18 @@ func _run() -> void:
 	game.squad.report(at + Vector3(0, 0, 3), game.droids[0])
 	var called: int = game.droids.filter(func(d): return d.state != d.S.PATROL).size()
 	check(called <= 4, "a sighting calls in at most four (%d)" % called)
+	# Med kits: scattered apart, each worth 20 to 100.
+	var kits: Array = game.pickups.filter(func(p): return p[0] == "heal")
+	check(kits.size() == 12, "twelve med kits are placed (%d)" % kits.size())
+	var low := 999.0
+	var high := 0.0
+	for i in 300:
+		game.player.health = 0.0
+		game.player.collect("heal")
+		low = minf(low, game.player.health)
+		high = maxf(high, game.player.health)
+	check(low >= 20.0 and high <= 100.0 and high - low > 50.0, "a kit heals a random 20 to 100 (%d..%d)" % [low, high])
+	game.player.health = 100.0
+	check(not game.player.collect("heal"), "a kit is left alone at full health")
 	print("FAILURES: %d" % fails)
 	quit(1 if fails else 0)

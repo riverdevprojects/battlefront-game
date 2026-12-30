@@ -1289,8 +1289,9 @@ func _spawns() -> void:
 			[Vector3(15.0, 0.0, 14.0), Vector3(15.0, 0.0, 20.0)],
 			[Vector3(45.0, 9.6, 35.0), Vector3(39.0, 9.6, 35.0)]]:
 		droid_spawns.append([s[0], [s[0], s[1]]])
-	pickups = [["stim", Vector3(7.2, 0.4, 8.75)], ["armor", Vector3(25.0, 9.6 + 0.4, 15.0)], ["ammo", Vector3(40.0, 0.4, 39.0)],
-		["stim", Vector3(58.5, 0.4, 43.2)], ["ammo", Vector3(14.5, 6.4 + 0.4, 6.0)], ["stim", Vector3(52.0, 9.6 + 0.4, 31.0)]]
+	# Med kits are not listed here: main.gd scatters them anew every round.
+	pickups = [["armor", Vector3(25.0, 9.6 + 0.4, 15.0)], ["ammo", Vector3(40.0, 0.4, 39.0)],
+		["ammo", Vector3(14.5, 6.4 + 0.4, 6.0)], ]
 
 # Detail batches. Instance colours are linear multipliers of the baked vertex paint.
 var _kit := {}
