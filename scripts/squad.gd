@@ -3,7 +3,9 @@ extends RefCounted
 ## angle, two come round from opposite sides, two cover the last sighting and the rest close in.
 ## They remember where fights happened, check those places again and flush hidden players.
 
-const RADIO := 24.0
+const RADIO := 18.0
+const NOISE_CAP := 3  # in a crowd, only the closest few go to look at a noise
+const RADIO_CAP := 4  # and only this many are called in on a sighting
 const SHOOTERS := 4  # most that may fire at once when there is a crowd
 const Grenade := preload("res://scripts/grenade.gd")
 
@@ -41,6 +43,8 @@ func report(pos: Vector3, spotter) -> void:
 	_next_grenade = maxf(_next_grenade, Fx.clock + 6.0)
 	var near: Array = droids.filter(func(d): return d != spotter and d.health > 0.0 and not d.sees and d.global_position.distance_to(spotter.global_position) <= (RADIO if crowd() else 16.0))
 	near.sort_custom(func(a, b): return a.global_position.distance_to(last_known) < b.global_position.distance_to(last_known))
+	if crowd():
+		near = near.slice(0, RADIO_CAP)
 	var line: Vector3 = last_known - spotter.global_position
 	var side := Vector3(-line.z, 0, line.x).normalized()
 	var flankers := 0
@@ -81,17 +85,32 @@ func _remember(p: Vector3) -> void:
 ## A patrol sometimes goes to look where you were found before.
 func old_haunt(from: Vector3) -> Vector3:
 	for spot in hot_spots:
-		if spot.distance_to(from) < 20.0 and randf() < 0.25:
+		if spot.distance_to(from) < 20.0 and randf() < (0.08 if crowd() else 0.25):
 			return spot
 	return Vector3.INF
 
 ## A droid went down: friends nearby turn out to look where the shot came from.
 func fallen(victim, dir: Vector3) -> void:
 	var source: Vector3 = nav.ground(victim.global_position - Vector3(dir.x, 0, dir.z).normalized() * 8.0)
+	var sent := 0
 	for d in droids:
 		if d != victim and d.health > 0.0 and d.state == d.S.PATROL and d.global_position.distance_to(victim.global_position) < 10.0:
+			if crowd() and sent >= 2:
+				break
+			sent += 1
 			d.set_state(d.S.INVESTIGATE)
 			d.go(source if nav.walkable(source) else nav.ground(victim.global_position))
+
+## In a crowd a noise only draws the droids closest to it, so it never pulls a whole block.
+func may_hear(d, pos: Vector3) -> bool:
+	if not crowd():
+		return true
+	var mine: float = d.global_position.distance_to(pos)
+	var closer := 0
+	for o in droids:
+		if o != d and o.health > 0.0 and o.global_position.distance_to(pos) < mine:
+			closer += 1
+	return closer < NOISE_CAP
 
 func may_fire(d) -> bool:
 	if not crowd():

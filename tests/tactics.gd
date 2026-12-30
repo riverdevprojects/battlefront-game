@@ -93,5 +93,23 @@ func _run() -> void:
 	var s = spotter.S
 	check(roles.get(s.FLANK, 0) == 2 and roles.get(s.COVER, 0) >= 1, "two flank and others hold cover (%s)" % roles)
 	check(not game.squad.crowd(), "temple keeps its old firing rules")
+	# Tehran: a noise or a sighting only pulls a few droids.
+	game.queue_free()
+	await process_frame
+	load("res://scripts/main.gd").map = "tehran"
+	game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	await process_frame
+	paused = false
+	var at: Vector3 = game.droids[0].global_position
+	root.get_node("Fx").noise.emit(at, 60.0, "boom")
+	var drawn: int = game.droids.filter(func(d): return d.state != d.S.PATROL).size()
+	check(game.squad.crowd() and drawn >= 1 and drawn <= 3, "a blast draws at most three (%d of %d)" % [drawn, game.droids.size()])
+	for d in game.droids:
+		d.set_state(d.S.PATROL)
+	game.squad.report(at + Vector3(0, 0, 3), game.droids[0])
+	var called: int = game.droids.filter(func(d): return d.state != d.S.PATROL).size()
+	check(called <= 4, "a sighting calls in at most four (%d)" % called)
 	print("FAILURES: %d" % fails)
 	quit(1 if fails else 0)

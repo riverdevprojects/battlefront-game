@@ -1250,6 +1250,9 @@ func _spawns() -> void:
 				continue
 			if k == bd.n and bd.id not in roofs:
 				continue
+			# Every other storey, so a house never holds a column of droids.
+			if (k + int(bd.id.substr(1))) % 2 == 1:
+				continue
 			var y := k * STOREY
 			# Alternate ends so stacked droids don't stand in one column.
 			var a := room.position if k % 2 == 0 else room.end
@@ -1271,6 +1274,20 @@ func _spawns() -> void:
 			[Vector3(42.0, 0, 23.7), Vector3(55.0, 0, 23.7)], [Vector3(48.0, 0, 14.0), Vector3(48.0, 0, 20.0)],
 			[Vector3(24.0, 0, 2.0), Vector3(28.0, 0, 4.0)], [Vector3(55.6, 0, 43.3), Vector3(62.0, 0, 45.0)],
 			[Vector3(25.0, 0, 41.0), Vector3(27.0, 0, 46.0)], [Vector3(31.5, 0, 32.0), Vector3(31.5, 0, 44.0)]]:
+		droid_spawns.append([s[0], [s[0], s[1]]])
+	# Spread into the gaps between the houses, on the ground and the roofs.
+	for s in [[Vector3(3.0, 0.0, 20.0), Vector3(9.0, 0.0, 20.0)],
+			[Vector3(62.0, 9.6, 19.0), Vector3(56.0, 9.6, 19.0)],
+			[Vector3(23.0, 6.4, 8.0), Vector3(23.0, 6.4, 14.0)],
+			[Vector3(4.0, 9.6, 2.0), Vector3(4.0, 9.6, 8.0)],
+			[Vector3(37.0, 9.6, 21.0), Vector3(37.0, 9.6, 27.0)],
+			[Vector3(62.0, 0.0, 24.0), Vector3(56.0, 0.0, 24.0)],
+			[Vector3(51.0, 6.4, 27.0), Vector3(57.0, 6.4, 27.0)],
+			[Vector3(50.0, 0.0, 33.0), Vector3(56.0, 0.0, 33.0)],
+			[Vector3(18.0, 6.4, 28.0), Vector3(12.0, 6.4, 28.0)],
+			[Vector3(42.0, 0.0, 2.0), Vector3(36.0, 0.0, 2.0)],
+			[Vector3(15.0, 0.0, 14.0), Vector3(15.0, 0.0, 20.0)],
+			[Vector3(45.0, 9.6, 35.0), Vector3(39.0, 9.6, 35.0)]]:
 		droid_spawns.append([s[0], [s[0], s[1]]])
 	pickups = [["stim", Vector3(7.2, 0.4, 8.75)], ["armor", Vector3(25.0, 9.6 + 0.4, 15.0)], ["ammo", Vector3(40.0, 0.4, 39.0)],
 		["stim", Vector3(58.5, 0.4, 43.2)], ["ammo", Vector3(14.5, 6.4 + 0.4, 6.0)], ["stim", Vector3(52.0, 9.6 + 0.4, 31.0)]]

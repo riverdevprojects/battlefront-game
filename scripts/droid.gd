@@ -393,8 +393,10 @@ func set_state(s: S) -> void:
 func _on_noise(pos: Vector3, loudness: float, kind: String) -> void:
 	if health <= 0.0 or state in [S.ENGAGE, S.COVER, S.FLANK]:
 		return
+	if squad.crowd():
+		loudness *= 0.7   # big maps: noise carries less far
 	var d := global_position.distance_to(pos)
-	if d > loudness:
+	if d > loudness or not squad.may_hear(self, pos):
 		return
 	# Walls muffle.
 	var from := pos + Vector3.UP * (0.3 if pos.y < 0.3 else 0.0)
