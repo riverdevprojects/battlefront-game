@@ -408,6 +408,214 @@ def export(path, skins=False):
                               export_materials="EXPORT", export_image_format="NONE")
 
 
+# --- the other three guns ------------------------------------------------------------------
+
+def trigger_part(at_height=0.022):
+    t = Part("trigger")
+    t.side("gun_steel", [(-0.003, 0.0), (0.004, 0.0), (0.001, -0.01), (0.002, -0.018), (-0.004, -at_height - 0.002),
+                         (-0.006, -at_height), (-0.003, -0.015), (-0.004, -0.008)], 0.0055, bevel=0.0009)
+    return t.done()
+
+
+def pins(p, x, spots):
+    for s in (-1, 1):
+        for z, y, r in spots:
+            p.cyl("gun_steel", (s * x, y, z), r, 0.0024, axis="x", segs=16, bore=r * 0.45)
+
+
+def grip(p, profile, width, panel_y, panel_z, slope):
+    p.side("gun_polymer", profile, width, bevel=0.0085)
+    for s in (-1, 1):
+        for k in range(7):
+            p.box("gun_rubber", (s * width * 0.503, panel_y - k * 0.0095, panel_z + k * slope),
+                  (0.0016, 0.0042, 0.028), (-0.3, 0, 0), bevel=0.0006)
+
+
+def heavy():
+    reset()
+    b = Part("body")
+    b.side("gun_metal", [(-0.195, 0.008), (0.07, 0.008), (0.08, 0.02), (0.08, 0.052), (0.062, 0.066), (-0.18, 0.066),
+                         (-0.195, 0.052)], 0.05, bevel=0.005,
+           cuts=[cutter_box((0.025, 0.038, -0.045), (0.009, 0.023, 0.062), radius=0.002),
+                 cutter_box((-0.025, 0.04, -0.13), (0.006, 0.01, 0.1), radius=0.004)])
+    b.box("gun_rubber", (0.0198, 0.038, -0.045), (0.001, 0.022, 0.06), bevel=0)
+    b.side("gun_metal", [(-0.165, 0.008), (0.07, 0.008), (0.082, -0.026), (0.055, -0.032), (-0.05, -0.028),
+                         (-0.056, -0.064), (-0.146, -0.064), (-0.144, -0.028)], 0.045, bevel=0.0038)
+    b.side("gun_metal", [(-0.149, -0.054), (-0.05, -0.054), (-0.052, -0.068), (-0.148, -0.068)], 0.052, bevel=0.003)
+    pins(b, 0.0232, [(-0.125, -0.004, 0.0045), (0.058, -0.006, 0.0045), (-0.02, -0.014, 0.0034)])
+    b.side("gun_metal", [(-0.048, -0.028), (-0.04, -0.028), (-0.04, -0.056), (0.012, -0.06), (0.02, -0.036),
+                         (0.027, -0.036), (0.016, -0.07), (-0.048, -0.066)], 0.012, bevel=0.0018)
+    grip(b, [(0.008, -0.022), (0.058, -0.022), (0.072, -0.038), (0.068, -0.05), (0.098, -0.132), (0.09, -0.14),
+             (0.048, -0.14), (0.036, -0.092), (0.032, -0.074), (0.012, -0.042)], 0.033, -0.062, 0.046, 0.0034)
+    # Perforated round handguard between two clamp rings.
+    holes = []
+    for k in range(5):
+        for n in range(8):
+            a = math.tau * (n + 0.5 * (k % 2)) / 8
+            holes.append(cutter_cyl((math.cos(a) * 0.028, 0.03 + math.sin(a) * 0.028, -0.235 - k * 0.055), 0.0001, 0.001))
+            bpy.data.objects.remove(holes.pop())
+            holes.append(cutter_box((math.cos(a) * 0.028, 0.03 + math.sin(a) * 0.028, -0.235 - k * 0.055),
+                                    (0.014, 0.012, 0.03), (0, 0, a), radius=0.0058))
+    b.cyl("gun_metal", (0, 0.03, -0.35), 0.028, 0.3, segs=32, bore=0.0235, cuts=holes)
+    for z in (-0.203, -0.497):
+        b.cyl("gun_metal", (0, 0.03, z), 0.0315, 0.016, segs=32, bore=0.016, bevel=0.0018)
+    b.box("gun_metal", (0, -0.004, -0.48), (0.03, 0.014, 0.022), bevel=0.003)
+    for s2 in (-1, 1):
+        b.cyl("gun_steel", (s2 * 0.011, -0.007, -0.402), 0.0046, 0.145)
+        b.box("gun_rubber", (s2 * 0.011, -0.007, -0.322), (0.012, 0.011, 0.02), bevel=0.0035)
+    # Carry handle, notch rear sight and protected front post.
+    b.side("gun_metal", [(-0.185, 0.064), (-0.165, 0.064), (-0.15, 0.098), (-0.012, 0.098), (0.008, 0.064),
+                         (0.03, 0.064), (0.012, 0.114), (-0.165, 0.114)], 0.018, bevel=0.0045)
+    b.cyl("gun_polymer", (0, 0.108, -0.082), 0.0105, 0.12, bevel=0.003)
+    b.box("gun_metal", (0, 0.117, 0.012), (0.03, 0.008, 0.018), bevel=0.0018)
+    for s2 in (-1, 1):
+        b.box("gun_metal", (s2 * 0.0095, 0.1255, 0.015), (0.01, 0.009, 0.012), bevel=0.001)
+    b.side("gun_metal", [(-0.505, 0.03), (-0.473, 0.03), (-0.482, 0.102), (-0.499, 0.102)], 0.018, bevel=0.003)
+    for s2 in (-1, 1):
+        b.side("gun_metal", [(-0.498, 0.1), (-0.482, 0.1), (-0.485, 0.129), (-0.495, 0.129)], 0.004, x=s2 * 0.011, bevel=0.0012)
+    b.box("gun_metal", (0, 0.117, -0.49), (0.004, 0.026, 0.005), bevel=0.0008)
+    b.cyl("gun_reticle", (0, 0.1275, -0.487), 0.0019, 0.0012, segs=10, bevel=0)
+    # Fluted barrel and brake.
+    flutes = [cutter_cyl((math.cos(math.tau * k / 6) * 0.0142, 0.018 + math.sin(math.tau * k / 6) * 0.0142, -0.6), 0.0038, 0.16, segs=10) for k in range(6)]
+    b.cyl("gun_steel", (0, 0.018, -0.6), 0.012, 0.2, cuts=flutes)
+    ports = [cutter_box((0, 0.018, z), (0.05, 0.02, 0.009), radius=0.003) for z in (-0.712, -0.727, -0.742)]
+    b.side("gun_metal", [(-0.762, 0.005), (-0.7, 0.003), (-0.7, 0.033), (-0.762, 0.031)], 0.034, bevel=0.0055,
+           cuts=ports + [cutter_cyl((0, 0.018, -0.75), 0.0075, 0.06)])
+    b.side("gun_polymer", [(0.075, 0.048), (0.19, 0.06), (0.3, 0.052), (0.306, 0.04), (0.306, -0.07), (0.27, -0.075),
+                           (0.17, -0.028), (0.075, -0.006)], 0.044, bevel=0.01,
+           cuts=[cutter_box((0, -0.012, 0.245), (0.07, 0.03, 0.06), (0.35, 0, 0), radius=0.012)])
+    b.box("gun_rubber", (0, -0.01, 0.314), (0.047, 0.128, 0.016), bevel=0.006)
+    b.done()
+    m = Part("mag")
+    m.side("gun_metal", [(-0.038, 0.022), (0.035, 0.022), (0.03, -0.128), (-0.044, -0.126)], 0.03, bevel=0.0038)
+    for s2 in (-1, 1):
+        for dz in (-0.018, 0.004):
+            m.side("gun_metal", [(dz, -0.02), (dz + 0.008, -0.02), (dz + 0.005, -0.112), (dz - 0.003, -0.112)], 0.0024, x=s2 * 0.0158, bevel=0.001)
+    m.side("gun_rubber", [(-0.048, -0.124), (0.035, -0.127), (0.034, -0.142), (-0.048, -0.139)], 0.037, bevel=0.004)
+    m.cyl("gun_brass", (-0.004, 0.028, 0.0), 0.0058, 0.06)
+    m.cyl("gun_brass", (0.006, 0.022, 0.002), 0.0058, 0.06)
+    m.done()
+    h = Part("handle")
+    h.cyl("gun_metal", (-0.004, 0, 0), 0.004, 0.012, axis="x")
+    h.cyl("gun_rubber", (-0.014, 0, 0), 0.008, 0.012, axis="x")
+    h.done()
+    bl = Part("blower")
+    bl.cyl("gun_steel", (-0.009, 0, -0.014), 0.0095, 0.052)
+    bl.done()
+    trigger_part()
+    export(OUT / "heavy.glb")
+
+
+def sniper():
+    reset()
+    sy = 0.108
+    b = Part("body")
+    b.cyl("gun_steel", (0, 0.02, -0.05), 0.022, 0.22, cuts=[cutter_box((0.022, 0.028, -0.03), (0.016, 0.015, 0.052), radius=0.005)])
+    # Chassis: magazine well, slotted fore-end.
+    b.side("gun_metal", [(-0.24, 0.016), (0.12, 0.016), (0.11, -0.03), (0.04, -0.036), (-0.135, -0.034), (-0.24, -0.028)], 0.048, bevel=0.0065)
+    slots = [cutter_box((0, -0.004, -0.285 - k * 0.044), (0.08, 0.013, 0.03), radius=0.0062) for k in range(5)]
+    b.side("gun_polymer", [(-0.51, 0.008), (-0.238, 0.014), (-0.238, -0.03), (-0.5, -0.022)], 0.046, bevel=0.008, cuts=slots)
+    rail(b, 0.04, -0.2, 0.045, 0.022)
+    for z in (0.0, -0.15):
+        b.box("gun_metal", (0, 0.058, z), (0.03, 0.016, 0.022), bevel=0.003)
+        b.side("gun_metal", [(z - 0.008, 0.062), (z + 0.008, 0.062), (z + 0.008, sy - 0.016), (z - 0.008, sy - 0.016)], 0.014, bevel=0.002)
+        b.cyl("gun_metal", (0, sy, z), 0.0215, 0.016, segs=32, bore=0.0165, bevel=0.0012)
+    b.cyl("gun_metal", (0, sy, -0.06), 0.017, 0.28, segs=32)
+    b.cyl("gun_metal", (0, sy, -0.22), 0.026, 0.04, segs=32, r2=0.017)
+    b.cyl("gun_metal", (0, sy, -0.273), 0.0265, 0.068, segs=32, bore=0.0225, bevel=0.0012)
+    b.cyl("gun_glass", (0, sy, -0.298), 0.0228, 0.002, segs=32, bevel=0)
+    b.cyl("gun_metal", (0, sy, 0.095), 0.017, 0.03, segs=32, r2=0.022)
+    b.cyl("gun_metal", (0, sy, 0.135), 0.022, 0.05, segs=32)
+    b.cyl("gun_rubber", (0, sy, 0.168), 0.023, 0.018, segs=32, bore=0.017, bevel=0.002)
+    b.cyl("gun_glass", (0, sy, 0.1602), 0.0172, 0.002, segs=32, bevel=0)
+    for k in range(5):
+        b.cyl("gun_rubber", (0, sy, 0.112 + k * 0.005), 0.0232, 0.0022, segs=32, bevel=0.0004)
+    for c, axis, r, ln in [((0, sy + 0.027, -0.06), "y", 0.012, 0.022), ((0.028, sy, -0.06), "x", 0.011, 0.022), ((-0.027, sy, -0.06), "x", 0.0138, 0.022)]:
+        flutes = []
+        for k in range(14):
+            a = math.tau * k / 14
+            u, v = math.cos(a) * r, math.sin(a) * r
+            at = {"y": (c[0] + u, c[1], c[2] + v), "x": (c[0], c[1] + u, c[2] + v)}[axis]
+            flutes.append(cutter_cyl(at, 0.0012, ln * 0.7, axis, segs=6))
+        b.cyl("gun_metal", c, r, ln, axis=axis, segs=32, cuts=flutes)
+    flutes = [cutter_cyl((math.cos(math.tau * k / 6) * 0.0128, 0.018 + math.sin(math.tau * k / 6) * 0.0128, -0.72), 0.0034, 0.3, segs=10) for k in range(6)]
+    b.cyl("gun_steel", (0, 0.018, -0.73), 0.0115, 0.42, r2=0.0095, cuts=flutes)
+    ports = [cutter_box((0, 0.018, z), (0.05, 0.01, 0.008), radius=0.003) for z in (-0.952, -0.968, -0.984)]
+    b.cyl("gun_metal", (0, 0.018, -0.97), 0.0155, 0.06, segs=8, cuts=ports + [cutter_cyl((0, 0.018, -0.98), 0.007, 0.06)], bevel=0.0015)
+    grip(b, [(0.035, -0.03), (0.082, -0.03), (0.096, -0.044), (0.092, -0.056), (0.104, -0.128), (0.094, -0.134),
+             (0.062, -0.134), (0.052, -0.09), (0.05, -0.07), (0.038, -0.048)], 0.032, -0.066, 0.068, 0.0022)
+    b.side("gun_metal", [(-0.02, -0.03), (-0.012, -0.03), (-0.012, -0.052), (0.038, -0.054), (0.044, -0.04),
+                         (0.052, -0.04), (0.042, -0.064), (-0.02, -0.062)], 0.012, bevel=0.0018)
+    # Skeleton stock with a raised cheek piece.
+    b.side("gun_polymer", [(0.11, 0.02), (0.345, 0.028), (0.35, 0.015), (0.35, -0.085), (0.325, -0.09), (0.2, -0.062), (0.11, -0.03)], 0.034, bevel=0.007,
+           cuts=[cutter_box((0, -0.03, 0.25), (0.07, 0.042, 0.13), (0.12, 0, 0), radius=0.018)])
+    b.side("gun_polymer", [(0.17, 0.032), (0.29, 0.032), (0.29, 0.055), (0.19, 0.055)], 0.038, bevel=0.009)
+    b.box("gun_rubber", (0, -0.028, 0.36), (0.042, 0.128, 0.022), bevel=0.009)
+    b.done()
+    m = Part("mag")
+    m.side("gun_metal", [(-0.041, 0.012), (0.041, 0.012), (0.039, -0.048), (-0.041, -0.048)], 0.03, bevel=0.004)
+    m.side("gun_rubber", [(-0.044, -0.045), (0.043, -0.045), (0.042, -0.055), (-0.044, -0.054)], 0.034, bevel=0.003)
+    m.cyl("gun_brass", (0, 0.02, 0.0), 0.0058, 0.07)
+    m.done()
+    h = Part("handle")
+    h.cyl("gun_steel", (0, 0, -0.04), 0.0135, 0.08)
+    h.cyl("gun_metal", (0, 0, 0.035), 0.017, 0.03)
+    h.cyl("gun_metal", (0, 0, 0.052), 0.008, 0.006)
+    stem = bmesh.new()
+    bmesh.ops.create_cone(stem, cap_ends=True, segments=16, radius1=0.0048, radius2=0.004, depth=0.036)
+    a, c = Vector((0.012, 0, 0.012)), Vector((0.043, -0.017, 0.02))
+    q = Vector((0, 0, 1)).rotation_difference(B(c - a).normalized())
+    for v in stem.verts:
+        v.co = q @ v.co + B((a + c) / 2)
+    h._finish(stem, "gun_steel", 0.001)
+    knob = bmesh.new()
+    bmesh.ops.create_icosphere(knob, subdivisions=3, radius=0.0108)
+    for v in knob.verts:
+        v.co += B((0.045, -0.019, 0.021))
+    h._finish(knob, "gun_polymer", 0)
+    h.done()
+    trigger_part(0.02)
+    export(OUT / "sniper.glb")
+
+
+def pistol():
+    reset()
+    b = Part("body")
+    b.side("gun_polymer", [(-0.21, 0.002), (0.036, 0.002), (0.05, 0.008), (0.048, -0.006), (0.03, -0.014), (-0.01, -0.02),
+                           (-0.115, -0.023), (-0.205, -0.02), (-0.212, -0.012)], 0.028, bevel=0.004,
+           cuts=[cutter_box((0, -0.025, -0.14 - k * 0.016), (0.05, 0.006, 0.007), radius=0.001) for k in range(4)])
+    grip(b, [(-0.012, -0.012), (0.034, -0.012), (0.042, -0.026), (0.048, -0.11), (0.04, -0.116), (0.002, -0.116),
+             (-0.008, -0.08), (-0.006, -0.06), (-0.016, -0.03)], 0.03, -0.042, 0.012, 0.0024)
+    b.side("gun_polymer", [(-0.07, -0.018), (-0.062, -0.018), (-0.062, -0.042), (-0.012, -0.044), (-0.006, -0.03),
+                           (0.0, -0.03), (-0.008, -0.052), (-0.07, -0.05)], 0.011, bevel=0.0016)
+    b.box("gun_metal", (-0.0155, 0.001, -0.05), (0.003, 0.006, 0.028), bevel=0.001)
+    pins(b, 0.0145, [(0.003, -0.012, 0.0042), (-0.085, -0.008, 0.0028)])
+    b.cyl("gun_steel", (0, 0.018, -0.244), 0.0082, 0.014, bore=0.0046)
+    b.done()
+    m = Part("mag")
+    m.box("gun_metal", (0, -0.05, 0), (0.021, 0.1, 0.032), bevel=0.003)
+    m.box("gun_polymer", (0, -0.106, 0.002), (0.032, 0.012, 0.052), bevel=0.004)
+    m.cyl("gun_brass", (0, 0.002, -0.002), 0.0045, 0.028)
+    m.done()
+    sl = Part("handle")   # the slide
+    cuts = [cutter_box((s2 * 0.016, 0.032, z), (0.004, 0.04, 0.0026), (0.22, 0, 0), radius=0.001)
+            for s2 in (-1, 1) for z in [-0.004 - k * 0.0062 for k in range(6)] + [-0.186 - k * 0.0072 for k in range(4)]]
+    cuts.append(cutter_box((0.012, 0.052, -0.075), (0.016, 0.022, 0.042), radius=0.002))
+    sl.side("gun_metal", [(-0.24, 0.006), (0.008, 0.006), (0.01, 0.04), (0.002, 0.058), (-0.228, 0.058), (-0.24, 0.046)], 0.03, bevel=0.0048, cuts=cuts)
+    sl.cyl("gun_steel", (0, 0.04, -0.075), 0.0095, 0.04)
+    sl.side("gun_metal", [(-0.19, 0.056), (-0.02, 0.056), (-0.022, 0.066), (-0.188, 0.066)], 0.012, bevel=0.002,
+            cuts=[cutter_box((0, 0.066, -0.04 - k * 0.032), (0.03, 0.003, 0.012), radius=0.001) for k in range(5)])
+    sl.box("gun_metal", (0, 0.066, 0.0), (0.028, 0.016, 0.012), bevel=0.0022)
+    for s2 in (-1, 1):
+        sl.box("gun_metal", (s2 * 0.009, 0.0765, 0.0), (0.009, 0.017, 0.012), bevel=0.001)
+        sl.cyl("gun_reticle", (s2 * 0.009, 0.0806, 0.0064), 0.0016, 0.0008, segs=10, bevel=0)
+    sl.side("gun_metal", [(-0.23, 0.056), (-0.218, 0.056), (-0.222, 0.085), (-0.229, 0.085)], 0.0045, bevel=0.001)
+    sl.cyl("gun_reticle", (0, 0.082, -0.2205), 0.0018, 0.0008, segs=10, bevel=0)
+    sl.done()
+    trigger_part(0.024)
+    export(OUT / "pistol.glb")
+
+
 # --- hand --------------------------------------------------------------------------------
 
 def read_base():
@@ -649,6 +857,9 @@ def sleeve(name, left):
 
 
 carbine()
+heavy()
+sniper()
+pistol()
 hand()
 sleeve("arm_r", False)
 sleeve("arm_l", True)

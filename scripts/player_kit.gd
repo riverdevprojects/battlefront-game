@@ -2,7 +2,8 @@ extends RefCounted
 ## The modelled parts of the first-person player (built by tools/playergen.py): the carbine,
 ## the skinned gloved hand and the two sleeves, with their materials.
 
-const CARBINE := preload("res://assets/models/player/carbine.glb")
+const GUNS := [preload("res://assets/models/player/carbine.glb"), preload("res://assets/models/player/heavy.glb"),
+	preload("res://assets/models/player/sniper.glb"), preload("res://assets/models/player/pistol.glb")]
 const HAND := preload("res://assets/models/player/hand.glb")
 const ARM_R := preload("res://assets/models/player/arm_r.glb")
 const ARM_L := preload("res://assets/models/player/arm_l.glb")
@@ -131,8 +132,8 @@ static func _find(scene: PackedScene, path: String) -> Mesh:
 		root.free()
 	return _meshes[key]
 
-static func gun_part(part: String) -> Mesh:
-	return _find(CARBINE, part)
+static func gun_part(gun: int, part: String) -> Mesh:
+	return _find(GUNS[gun], part)
 
 static func arm_mesh(left: bool) -> Mesh:
 	var scene := ARM_L if left else ARM_R

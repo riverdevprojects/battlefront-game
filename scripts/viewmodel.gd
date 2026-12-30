@@ -32,7 +32,7 @@ var _throw := 0.0
 var _time := 0.0
 var _lower := 0.0
 
-const SIGHT := [0.118, 0.13, 0.15, 0.085]
+const SIGHT := [0.118, 0.13, 0.108, 0.085]
 const LENGTH := [0.62, 0.74, 0.98, 0.26]
 
 ## Recoil impulse per gun: (push back m/s, muzzle climb rad/s, random roll rad/s).
@@ -205,6 +205,8 @@ func _process(delta: float) -> void:
 	var i := current
 	var long := i < 3
 	var hip := Vector3(0.155, -0.15, -0.29) if long else Vector3(0.14, -0.15, -0.38)
+	if i == 2:
+		hip += Vector3(0.015, -0.02, -0.08)   # long eyepiece: keep it out of the face
 	var aim := Vector3(0, -SIGHT[i], -0.22 if long else -0.4)
 	var pos := hip.lerp(aim, ads)
 	var steady := 1.0 - ads * 0.85
@@ -524,36 +526,26 @@ func _make_hand(left: bool) -> void:
 
 # --- meshes ------------------------------------------------------------------------------
 
-static func _m(kind: String, i := 0) -> StandardMaterial3D:
-	match kind:
-		"dark": return MK.mat(Color(0.075, 0.08, 0.085), 0.42, 0.6, 0.0, 0.12, 14.0)
-		"body":
-			var c: Color = [Color(0.2, 0.23, 0.2), Color(0.34, 0.26, 0.16), Color(0.16, 0.2, 0.27), Color(0.12, 0.12, 0.13)][i]
-			return MK.mat(c, 0.6, 0.15, 0.0, 0.2, 14.0)
-		"steel": return MK.mat(Color(0.42, 0.43, 0.45), 0.3, 0.85, 0.0, 0.1, 20.0)
-		"rubber": return MK.mat(Color(0.03, 0.03, 0.03), 0.95)
-		"brass": return MK.mat(Color(0.78, 0.6, 0.28), 0.3, 0.9)
-		"glass": return MK.mat(Color(0.08, 0.16, 0.22), 0.05, 0.9)
-		"tritium": return MK.mat(Color(0.35, 1.0, 0.45), 0.4, 0.0, 2.5)
-		"white": return MK.mat(Color(0.85, 0.85, 0.82), 0.5)
-		"glove": return MK.mat(Color(0.13, 0.12, 0.105), 0.85, 0.0, 0.0, 0.3, 30.0)
-		"pad": return MK.mat(Color(0.055, 0.055, 0.06), 0.6, 0.1, 0.0, 0.15, 30.0)
-		"sleeve": return MK.mat(Color(0.19, 0.22, 0.17), 0.95, 0.0, 0.0, 0.45, 14.0)
-		"screen": return MK.mat(Color(0.2, 0.85, 1.0), 0.3, 0.0, 0.8)
-	return MK.mat(Color.MAGENTA)
-
 func _gun_mesh(i: int, part: String) -> Mesh:
-	if i == 0 and part != "flash":
-		return Kit.gun_part(part)
+	if part != "flash" and part != "flash2":
+		return Kit.gun_part(i, part)
 	var key := "vm/gun%d/%s" % [i, part]
 	var m := MK.cached(key)
 	if m == null:
 		var b := MK.new()
-		match i:
-			0: _carbine(b, part)
-			1: _heavy(b, part)
-			2: _sniper(b, part)
-			_: _pistol(b, part)
+		match [i, part]:
+			[0, "flash"]:
+				b.flash_star(_flash_mat(), 0.09, 0.022, 3, 3, 0.045)
+			[1, "flash"]:
+				b.flash_star(_flash_mat(), 0.07, 0.022, 3, 6, 0.04)
+				_side_jets(b, 0.033, 0.07, 0.018)
+			[2, "flash"]:
+				b.flash_star(_flash_mat(), 0.16, 0.03, 3, 6, 0.06)
+				_side_jets(b, 0.03, 0.11, 0.026)
+			[3, "flash"]:
+				b.flash_star(_flash_mat(), 0.06, 0.016, 3, 5, 0.03)
+			_:
+				b.flash_star(_flash_mat(), 0.04, 0.012, 2, 0)
 		m = MK.store(key, b.build())
 	return m
 
@@ -566,314 +558,6 @@ func _side_jets(b, back: float, length: float, width: float) -> void:
 		b.base = Transform3D(Basis.from_euler(Vector3(0, -s * PI * 0.5, 0)), Vector3(0, 0, back))
 		b.flash_star(_flash_mat(), length, width, 2, 0)
 	b.base = Transform3D.IDENTITY
-
-func _rail(b, m: Material, y: float, z0: float, z1: float, width: float) -> void:
-	b.block(m, Vector3(0, y, (z0 + z1) * 0.5), Vector3(width, 0.01, absf(z1 - z0)), Vector3.ZERO, 0.002)
-	var z := maxf(z0, z1) - 0.005
-	while z > minf(z0, z1) + 0.003:
-		b.block(m, Vector3(0, y + 0.007, z), Vector3(width + 0.006, 0.005, 0.0055))
-		z -= 0.0105
-
-## VK-4 Carbine: two-tone receiver, octagonal vented handguard, full top rail, aperture rear
-## sight and hooded front post, three-prong flash hider, telescoping stock, weapon light.
-func _carbine(b, part: String) -> void:
-	var dark := _m("dark")
-	var body := _m("body", 0)
-	var steel := _m("steel")
-	var rubber := _m("rubber")
-	match part:
-		"body":
-			b.block(dark, Vector3(0, 0.035, -0.055), Vector3(0.042, 0.05, 0.23), Vector3.ZERO, 0.004)
-			b.block(body, Vector3(0, -0.005, -0.04), Vector3(0.04, 0.032, 0.2), Vector3.ZERO, 0.004)
-			b.block(body, Vector3(0, -0.032, -0.095), Vector3(0.042, 0.04, 0.078), Vector3.ZERO, 0.005, 1, Vector2(1.08, 1.05), Vector2.ONE)
-			b.block(rubber, Vector3(0.0212, 0.033, -0.04), Vector3(0.0015, 0.018, 0.052))
-			b.block(dark, Vector3(0.024, 0.036, 0.0), Vector3(0.01, 0.018, 0.014), Vector3.ZERO, 0.003)
-			b.cyl(dark, Vector3(0.025, 0.043, 0.03), 0.006, 0.025, Vector3.ZERO, 2, 10)
-			b.cyl(dark, Vector3(-0.022, -0.004, 0.035), 0.006, 0.004, Vector3.ZERO, 0, 10)
-			b.block(dark, Vector3(-0.0245, -0.004, 0.028), Vector3(0.003, 0.004, 0.016))
-			b.cyl(dark, Vector3(0.022, -0.01, -0.05), 0.005, 0.004, Vector3.ZERO, 0, 10)
-			b.block(dark, Vector3(-0.0215, -0.012, -0.045), Vector3(0.003, 0.016, 0.01))
-			b.block(_m("white"), Vector3(-0.0205, 0.004, 0.035), Vector3(0.001, 0.003, 0.003))
-			# Grip and trigger guard.
-			b.block(body, Vector3(0, -0.07, 0.045), Vector3(0.03, 0.1, 0.042), Vector3(-0.3, 0, 0), 0.009, 1, Vector2(0.95, 0.95), Vector2.ONE)
-			b.block(rubber, Vector3(0, -0.075, 0.047), Vector3(0.031, 0.06, 0.03), Vector3(-0.3, 0, 0), 0.006)
-			b.block(body, Vector3(0, -0.122, 0.06), Vector3(0.034, 0.008, 0.05), Vector3(-0.3, 0, 0), 0.003)
-			b.block(dark, Vector3(0, -0.046, -0.003), Vector3(0.012, 0.005, 0.068), Vector3.ZERO, 0.002)
-			b.block(dark, Vector3(0, -0.033, -0.035), Vector3(0.012, 0.026, 0.005))
-			# Handguard with vent slots, end cap, rail.
-			b.block(body, Vector3(0, 0.032, -0.31), Vector3(0.05, 0.054, 0.28), Vector3.ZERO, 0.014)
-			for z in [-0.215, -0.255, -0.295, -0.335, -0.375, -0.415]:
-				b.block(rubber, Vector3(0, 0.03, z), Vector3(0.052, 0.01, 0.026), Vector3.ZERO, 0.002)
-				b.block(rubber, Vector3(0, 0.004, z), Vector3(0.022, 0.003, 0.026))
-			b.block(dark, Vector3(0, 0.032, -0.172), Vector3(0.054, 0.058, 0.01), Vector3.ZERO, 0.004)
-			_rail(b, dark, 0.063, 0.035, -0.435, 0.026)
-			# Aperture rear sight: the ring centre is the sight line.
-			b.block(dark, Vector3(0, 0.08, 0.002), Vector3(0.03, 0.02, 0.026), Vector3.ZERO, 0.003)
-			for s in [-1.0, 1.0]:
-				b.block(dark, Vector3(s * 0.016, 0.1, 0.002), Vector3(0.005, 0.034, 0.016), Vector3.ZERO, 0.0015)
-			b.block(dark, Vector3(0, 0.099, 0.002), Vector3(0.008, 0.02, 0.005))
-			b.tube(dark, Vector3(0, SIGHT[0], 0.002), 0.0105, 0.004, 0.005, Vector3.ZERO, 2, 16)
-			# Hooded front post, its tip on the sight line.
-			b.block(dark, Vector3(0, 0.083, -0.39), Vector3(0.022, 0.03, 0.02), Vector3.ZERO, 0.003)
-			for s in [-1.0, 1.0]:
-				b.block(dark, Vector3(s * 0.011, 0.111, -0.39), Vector3(0.004, 0.03, 0.014), Vector3.ZERO, 0.001)
-			b.block(dark, Vector3(0, 0.107, -0.39), Vector3(0.0035, 0.022, 0.004))
-			b.block(_m("tritium"), Vector3(0, 0.1155, -0.3874), Vector3(0.0042, 0.004, 0.0012))
-			# Barrel, gas block, three-prong flash hider.
-			b.cyl(steel, Vector3(0, 0.018, -0.525), 0.0085, 0.17, Vector3.ZERO, 2, 12)
-			b.block(dark, Vector3(0, 0.022, -0.46), Vector3(0.024, 0.026, 0.02), Vector3.ZERO, 0.003)
-			b.tube(dark, Vector3(0, 0.018, -0.615), 0.0125, 0.0055, 0.02, Vector3.ZERO, 2, 14)
-			for k in 3:
-				var a := PI * 0.5 + TAU * k / 3.0
-				b.block(dark, Vector3(cos(a) * 0.0092, 0.018 + sin(a) * 0.0092, -0.64), Vector3(0.0065, 0.0065, 0.032), Vector3(0, 0, a), 0.001)
-			# Stock.
-			b.cyl(dark, Vector3(0, 0.03, 0.165), 0.014, 0.21, Vector3.ZERO, 2, 12)
-			b.tube(steel, Vector3(0, 0.03, 0.068), 0.018, 0.0135, 0.008, Vector3.ZERO, 2, 12)
-			b.block(body, Vector3(0, 0.012, 0.21), Vector3(0.04, 0.062, 0.15), Vector3.ZERO, 0.012, 2, Vector2.ONE, Vector2(1.0, 1.3), Vector2(0, -0.01))
-			b.block(rubber, Vector3(0, 0.0, 0.292), Vector3(0.042, 0.09, 0.018), Vector3.ZERO, 0.006)
-			b.block(dark, Vector3(0, -0.022, 0.17), Vector3(0.012, 0.012, 0.05))
-			# Weapon light on the left of the handguard.
-			b.block(dark, Vector3(-0.029, 0.03, -0.4), Vector3(0.01, 0.016, 0.03), Vector3.ZERO, 0.002)
-			b.cyl(dark, Vector3(-0.041, 0.03, -0.405), 0.012, 0.065, Vector3.ZERO, 2, 14)
-			b.cyl(_m("glass"), Vector3(-0.041, 0.03, -0.438), 0.0095, 0.002, Vector3.ZERO, 2, 14)
-			b.tube(dark, Vector3(-0.041, 0.03, -0.437), 0.0135, 0.0095, 0.006, Vector3.ZERO, 2, 14)
-			b.cyl(rubber, Vector3(-0.041, 0.03, -0.371), 0.0105, 0.006, Vector3.ZERO, 2, 12)
-			b.cyl(steel, Vector3(-0.022, 0.0, 0.07), 0.006, 0.006, Vector3.ZERO, 0, 10)
-		"mag":
-			# Curved 30-round box: three slightly rotated sections.
-			b.block(dark, Vector3(0, -0.01, 0), Vector3(0.024, 0.06, 0.062), Vector3.ZERO, 0.004)
-			b.block(dark, Vector3(0, -0.064, -0.006), Vector3(0.024, 0.056, 0.061), Vector3(0.12, 0, 0), 0.004)
-			b.block(dark, Vector3(0, -0.113, -0.017), Vector3(0.024, 0.05, 0.06), Vector3(0.24, 0, 0), 0.004)
-			b.block(rubber, Vector3(0, -0.142, -0.026), Vector3(0.03, 0.012, 0.07), Vector3(0.3, 0, 0), 0.004)
-			for y in [-0.045, -0.08]:
-				b.block(dark, Vector3(0, y, -0.006), Vector3(0.027, 0.004, 0.05), Vector3(0.08, 0, 0))
-			b.cyl(_m("brass"), Vector3(0, 0.024, -0.002), 0.0045, 0.05, Vector3.ZERO, 2, 10)
-			for s in [-1.0, 1.0]:
-				b.block(dark, Vector3(s * 0.0105, 0.024, 0.0), Vector3(0.003, 0.006, 0.05))
-		"handle":
-			b.block(dark, Vector3(0, 0, -0.01), Vector3(0.012, 0.008, 0.04))
-			b.block(dark, Vector3(0, 0, 0.012), Vector3(0.05, 0.009, 0.012), Vector3.ZERO, 0.002)
-			b.block(dark, Vector3(-0.022, 0.002, 0.012), Vector3(0.01, 0.012, 0.014), Vector3.ZERO, 0.002)
-		"blower":
-			b.block(steel, Vector3(0, 0, -0.012), Vector3(0.001, 0.013, 0.02))
-		"trigger":
-			b.block(steel, Vector3(0, -0.008, 0), Vector3(0.005, 0.016, 0.005), Vector3(0.15, 0, 0))
-			b.block(steel, Vector3(0, -0.019, -0.002), Vector3(0.005, 0.01, 0.005), Vector3(-0.35, 0, 0))
-		"flash":
-			b.flash_star(_flash_mat(), 0.09, 0.022, 3, 3, 0.045)
-
-## M9 Hammer: heavy, boxy receiver with a carry handle and notch rear sight, round ported
-## handguard over a folded bipod, fluted barrel, slotted muzzle brake, side charging knob.
-func _heavy(b, part: String) -> void:
-	var dark := _m("dark")
-	var body := _m("body", 1)
-	var steel := _m("steel")
-	var rubber := _m("rubber")
-	match part:
-		"body":
-			b.block(dark, Vector3(0, 0.035, -0.06), Vector3(0.05, 0.06, 0.27), Vector3.ZERO, 0.005)
-			b.block(body, Vector3(0, -0.012, -0.05), Vector3(0.046, 0.035, 0.22), Vector3.ZERO, 0.005)
-			b.block(body, Vector3(0, -0.04, -0.1), Vector3(0.048, 0.04, 0.088), Vector3.ZERO, 0.006, 1, Vector2(1.06, 1.04), Vector2.ONE)
-			b.block(rubber, Vector3(0.0255, 0.038, -0.045), Vector3(0.0015, 0.022, 0.058))
-			b.block(rubber, Vector3(-0.0255, 0.04, -0.13), Vector3(0.0015, 0.009, 0.1))
-			b.cyl(dark, Vector3(-0.0255, -0.01, 0.03), 0.007, 0.004, Vector3.ZERO, 0, 10)
-			b.block(dark, Vector3(0.027, 0.04, 0.01), Vector3(0.006, 0.02, 0.016), Vector3.ZERO, 0.002)
-			# Grip and guard.
-			b.block(body, Vector3(0, -0.08, 0.05), Vector3(0.033, 0.105, 0.046), Vector3(-0.28, 0, 0), 0.01, 1, Vector2(0.95, 0.95), Vector2.ONE)
-			b.block(rubber, Vector3(0, -0.085, 0.052), Vector3(0.034, 0.065, 0.032), Vector3(-0.28, 0, 0), 0.006)
-			b.block(dark, Vector3(0, -0.056, -0.004), Vector3(0.012, 0.006, 0.075), Vector3.ZERO, 0.002)
-			b.block(dark, Vector3(0, -0.042, -0.04), Vector3(0.012, 0.03, 0.006))
-			# Round handguard with staggered cooling ports.
-			b.cyl(body, Vector3(0, 0.03, -0.35), 0.028, 0.3, Vector3.ZERO, 2, 18)
-			for k in 5:
-				for n in 6:
-					var a := TAU * (float(n) + 0.5 * (k % 2)) / 6.0
-					var c := Vector3(0, 0.03, -0.23 - k * 0.055)
-					var dir := Vector3(cos(a), sin(a), 0)
-					b.rod(rubber, c + dir * 0.027, c + dir * 0.0285, 0.0055, 8)
-			b.tube(dark, Vector3(0, 0.03, -0.203), 0.031, 0.012, 0.01, Vector3.ZERO, 2, 18)
-			b.tube(dark, Vector3(0, 0.03, -0.497), 0.03, 0.012, 0.01, Vector3.ZERO, 2, 18)
-			# Folded bipod under the front half.
-			b.block(dark, Vector3(0, -0.004, -0.48), Vector3(0.03, 0.014, 0.02), Vector3.ZERO, 0.003)
-			for s in [-1.0, 1.0]:
-				b.rod(steel, Vector3(s * 0.011, -0.006, -0.475), Vector3(s * 0.011, -0.006, -0.33), 0.0045, 8)
-				b.block(rubber, Vector3(s * 0.011, -0.006, -0.322), Vector3(0.012, 0.01, 0.018), Vector3.ZERO, 0.003)
-			# Carry handle with the notch rear sight on its back end.
-			b.block(dark, Vector3(0, 0.08, 0.015), Vector3(0.018, 0.04, 0.022), Vector3(-0.2, 0, 0), 0.004)
-			b.block(dark, Vector3(0, 0.08, -0.17), Vector3(0.018, 0.04, 0.022), Vector3(0.25, 0, 0), 0.004)
-			b.block(body, Vector3(0, 0.106, -0.075), Vector3(0.022, 0.016, 0.23), Vector3.ZERO, 0.005)
-			b.block(dark, Vector3(0, 0.118, 0.02), Vector3(0.03, 0.008, 0.018), Vector3.ZERO, 0.002)
-			for s in [-1.0, 1.0]:
-				b.block(dark, Vector3(s * 0.0095, 0.126, 0.02), Vector3(0.01, 0.008, 0.012), Vector3.ZERO, 0.001)
-			# Front sight tower, post tip on the sight line.
-			b.block(dark, Vector3(0, 0.072, -0.49), Vector3(0.018, 0.062, 0.022), Vector3.ZERO, 0.003, 1, Vector2(1.4, 1.2), Vector2.ONE)
-			for s in [-1.0, 1.0]:
-				b.block(dark, Vector3(s * 0.011, 0.114, -0.49), Vector3(0.004, 0.03, 0.016), Vector3.ZERO, 0.001)
-			b.block(dark, Vector3(0, 0.117, -0.49), Vector3(0.004, 0.026, 0.005))
-			b.block(_m("tritium"), Vector3(0, 0.1265, -0.4872), Vector3(0.0045, 0.0045, 0.0012))
-			# Fluted barrel and brake.
-			b.cyl(steel, Vector3(0, 0.018, -0.6), 0.012, 0.2, Vector3.ZERO, 2, 16)
-			for k in 6:
-				var a := TAU * k / 6.0
-				b.block(dark, Vector3(cos(a) * 0.0115, 0.018 + sin(a) * 0.0115, -0.6), Vector3(0.003, 0.003, 0.17), Vector3(0, 0, a))
-			b.block(dark, Vector3(0, 0.018, -0.73), Vector3(0.036, 0.03, 0.06), Vector3.ZERO, 0.006)
-			for z in [-0.712, -0.727, -0.742]:
-				b.block(rubber, Vector3(0, 0.018, z), Vector3(0.0375, 0.02, 0.008))
-			b.cyl(rubber, Vector3(0, 0.018, -0.7605), 0.008, 0.002, Vector3.ZERO, 2, 12)
-			# Fixed stock with cheek rest.
-			b.block(body, Vector3(0, 0.0, 0.19), Vector3(0.045, 0.08, 0.23), Vector3.ZERO, 0.012, 2, Vector2.ONE, Vector2(1.0, 1.35), Vector2(0, -0.02))
-			b.block(body, Vector3(0, 0.05, 0.2), Vector3(0.036, 0.02, 0.12), Vector3.ZERO, 0.006)
-			b.block(rubber, Vector3(0, -0.02, 0.31), Vector3(0.047, 0.11, 0.02), Vector3.ZERO, 0.006)
-		"mag":
-			b.block(dark, Vector3(0, -0.055, 0), Vector3(0.03, 0.15, 0.074), Vector3(0.06, 0, 0), 0.005)
-			b.block(rubber, Vector3(0, -0.133, -0.005), Vector3(0.036, 0.014, 0.082), Vector3(0.06, 0, 0), 0.004)
-			for k in 3:
-				b.cyl(rubber, Vector3(0.0152, -0.03 - k * 0.03, 0.02 + k * 0.002), 0.003, 0.002, Vector3.ZERO, 0, 10)
-			b.block(dark, Vector3(0, -0.06, -0.02), Vector3(0.033, 0.1, 0.008), Vector3(0.06, 0, 0), 0.002)
-			b.cyl(_m("brass"), Vector3(-0.004, 0.017, 0.0), 0.0058, 0.065, Vector3.ZERO, 2, 10)
-			b.cyl(_m("brass"), Vector3(0.006, 0.011, 0.0), 0.0058, 0.065, Vector3.ZERO, 2, 10)
-		"handle":
-			b.cyl(dark, Vector3(-0.004, 0, 0), 0.004, 0.012, Vector3.ZERO, 0, 8)
-			b.cyl(rubber, Vector3(-0.014, 0, 0), 0.008, 0.012, Vector3.ZERO, 0, 12)
-		"blower":
-			b.block(steel, Vector3(0, 0, -0.014), Vector3(0.001, 0.016, 0.024))
-		"trigger":
-			b.block(steel, Vector3(0, -0.008, 0), Vector3(0.005, 0.016, 0.005), Vector3(0.15, 0, 0))
-			b.block(steel, Vector3(0, -0.019, -0.002), Vector3(0.005, 0.01, 0.005), Vector3(-0.35, 0, 0))
-		"flash":
-			b.flash_star(_flash_mat(), 0.07, 0.022, 3, 6, 0.04)
-			_side_jets(b, 0.033, 0.07, 0.018)
-
-## Longshot: bolt-action on a blue chassis, long tapered fluted barrel with an octagonal
-## brake, high rings and a full scope (bell, turrets, power ring, eyecup) on the sight line.
-func _sniper(b, part: String) -> void:
-	var dark := _m("dark")
-	var body := _m("body", 2)
-	var steel := _m("steel")
-	var rubber := _m("rubber")
-	var glass := _m("glass")
-	var sy: float = SIGHT[2]
-	match part:
-		"body":
-			b.cyl(dark, Vector3(0, 0.02, -0.05), 0.022, 0.22, Vector3.ZERO, 2, 18)
-			b.block(rubber, Vector3(0.0195, 0.028, -0.03), Vector3(0.006, 0.014, 0.05))
-			b.block(rubber, Vector3(0.0205, 0.02, 0.05), Vector3(0.004, 0.008, 0.02))
-			b.block(body, Vector3(0, -0.01, -0.06), Vector3(0.05, 0.05, 0.36), Vector3.ZERO, 0.008)
-			b.block(body, Vector3(0, -0.005, -0.38), Vector3(0.05, 0.045, 0.28), Vector3.ZERO, 0.01, 2, Vector2(0.9, 0.9), Vector2.ONE)
-			for z in [-0.28, -0.32, -0.36, -0.4, -0.44, -0.48]:
-				b.block(rubber, Vector3(0, -0.004, z), Vector3(0.0515, 0.014, 0.022), Vector3.ZERO, 0.002)
-			b.block(dark, Vector3(0, 0.047, -0.07), Vector3(0.024, 0.01, 0.26), Vector3.ZERO, 0.002)
-			# Rings.
-			for z in [0.0, -0.15]:
-				b.block(dark, Vector3(0, 0.058, z), Vector3(0.03, 0.014, 0.02), Vector3.ZERO, 0.003)
-				b.block(dark, Vector3(0, 0.09, z), Vector3(0.016, 0.08, 0.016), Vector3.ZERO, 0.003)
-				b.tube(dark, Vector3(0, sy, z), 0.021, 0.0168, 0.016, Vector3.ZERO, 2, 18)
-				b.cyl(steel, Vector3(0.017, 0.06, z), 0.003, 0.004, Vector3.ZERO, 0, 8)
-			# Scope: main tube, objective bell and lens, eyepiece, eyecup, turrets.
-			b.cyl(dark, Vector3(0, sy, -0.06), 0.017, 0.28, Vector3.ZERO, 2, 18)
-			b.cyl(dark, Vector3(0, sy, -0.22), 0.026, 0.04, Vector3.ZERO, 2, 18, 0.017)
-			b.cyl(dark, Vector3(0, sy, -0.27), 0.026, 0.06, Vector3.ZERO, 2, 18)
-			b.tube(dark, Vector3(0, sy, -0.305), 0.027, 0.023, 0.012, Vector3.ZERO, 2, 18)
-			b.cyl(glass, Vector3(0, sy, -0.3005), 0.023, 0.002, Vector3.ZERO, 2, 18)
-			b.cyl(dark, Vector3(0, sy, 0.095), 0.017, 0.03, Vector3.ZERO, 2, 18, 0.022)
-			b.cyl(dark, Vector3(0, sy, 0.135), 0.022, 0.05, Vector3.ZERO, 2, 18)
-			b.cyl(dark, Vector3(0, sy, 0.122), 0.0235, 0.014, Vector3.ZERO, 2, 20, -1.0, true)
-			b.tube(rubber, Vector3(0, sy, 0.168), 0.023, 0.017, 0.016, Vector3.ZERO, 2, 18)
-			b.cyl(glass, Vector3(0, sy, 0.1605), 0.018, 0.002, Vector3.ZERO, 2, 18)
-			b.cyl(dark, Vector3(0, sy + 0.024, -0.06), 0.012, 0.016, Vector3.ZERO, 1, 18)
-			b.cyl(dark, Vector3(0, sy + 0.036, -0.06), 0.0125, 0.01, Vector3.ZERO, 1, 20, -1.0, true)
-			b.block(_m("white"), Vector3(0, sy + 0.0412, -0.049), Vector3(0.0015, 0.001, 0.005))
-			b.cyl(dark, Vector3(0.024, sy, -0.06), 0.011, 0.016, Vector3.ZERO, 0, 18)
-			b.cyl(dark, Vector3(0.034, sy, -0.06), 0.0115, 0.008, Vector3.ZERO, 0, 20, -1.0, true)
-			b.cyl(dark, Vector3(-0.026, sy, -0.06), 0.014, 0.02, Vector3.ZERO, 0, 20, -1.0, true)
-			# Tapered, fluted barrel and octagonal brake with cross ports.
-			b.cyl(steel, Vector3(0, 0.018, -0.73), 0.009, 0.42, Vector3.ZERO, 2, 16, 0.0115)
-			for k in 6:
-				var a := TAU * k / 6.0
-				b.block(dark, Vector3(cos(a) * 0.0098, 0.018 + sin(a) * 0.0098, -0.72), Vector3(0.0025, 0.0025, 0.3), Vector3(0, 0, a))
-			b.cyl(dark, Vector3(0, 0.018, -0.97), 0.015, 0.06, Vector3.ZERO, 2, 8, -1.0, true)
-			for z in [-0.952, -0.968, -0.984]:
-				b.block(rubber, Vector3(0, 0.018, z), Vector3(0.031, 0.011, 0.008))
-			b.cyl(rubber, Vector3(0, 0.018, -1.0005), 0.007, 0.002, Vector3.ZERO, 2, 12)
-			# Grip, guard and skeleton stock.
-			b.block(body, Vector3(0, -0.075, 0.07), Vector3(0.032, 0.1, 0.045), Vector3(-0.2, 0, 0), 0.01)
-			b.block(rubber, Vector3(0, -0.08, 0.072), Vector3(0.033, 0.06, 0.03), Vector3(-0.2, 0, 0), 0.006)
-			b.block(dark, Vector3(0, -0.044, 0.02), Vector3(0.012, 0.005, 0.07), Vector3.ZERO, 0.002)
-			b.block(dark, Vector3(0, -0.04, -0.013), Vector3(0.012, 0.012, 0.005))
-			b.block(body, Vector3(0, 0.005, 0.24), Vector3(0.03, 0.03, 0.22), Vector3.ZERO, 0.006)
-			b.block(body, Vector3(0, 0.04, 0.23), Vector3(0.036, 0.026, 0.12), Vector3.ZERO, 0.008)
-			b.block(body, Vector3(0, -0.07, 0.27), Vector3(0.024, 0.018, 0.16), Vector3(0.15, 0, 0), 0.005)
-			b.block(body, Vector3(0, -0.025, 0.34), Vector3(0.034, 0.125, 0.014), Vector3.ZERO, 0.004)
-			b.block(rubber, Vector3(0, -0.025, 0.355), Vector3(0.042, 0.13, 0.022), Vector3.ZERO, 0.008)
-		"mag":
-			b.block(dark, Vector3(0, -0.018, 0), Vector3(0.03, 0.06, 0.082), Vector3.ZERO, 0.004)
-			b.block(rubber, Vector3(0, -0.05, 0), Vector3(0.034, 0.008, 0.088), Vector3.ZERO, 0.003)
-			b.cyl(_m("brass"), Vector3(0, 0.014, 0.0), 0.0058, 0.07, Vector3.ZERO, 2, 10)
-		"handle":
-			# Bolt: body (seen when pulled back), shroud, handle and knob. Pivots on the bore.
-			b.cyl(steel, Vector3(0, 0, -0.04), 0.0135, 0.08, Vector3.ZERO, 2, 14)
-			b.cyl(dark, Vector3(0, 0, 0.035), 0.017, 0.03, Vector3.ZERO, 2, 14)
-			b.cyl(dark, Vector3(0, 0, 0.052), 0.008, 0.006, Vector3.ZERO, 2, 10)
-			b.rod(steel, Vector3(0.012, 0, 0.012), Vector3(0.042, -0.016, 0.02), 0.0045, 8)
-			b.sphere(dark, Vector3(0.045, -0.019, 0.021), Vector3.ONE * 0.011, Vector3.ZERO, 12, 8)
-		"trigger":
-			b.block(steel, Vector3(0, -0.008, 0), Vector3(0.005, 0.016, 0.005), Vector3(0.1, 0, 0))
-			b.block(steel, Vector3(0, -0.018, -0.002), Vector3(0.005, 0.008, 0.005), Vector3(-0.3, 0, 0))
-		"flash":
-			b.flash_star(_flash_mat(), 0.16, 0.03, 3, 6, 0.06)
-			_side_jets(b, 0.03, 0.11, 0.026)
-
-## Sidearm: polymer frame with a stippled grip, squared trigger guard, slide with a vented
-## sight rib, serrations, ported compensator slot and three-dot sights.
-func _pistol(b, part: String) -> void:
-	var dark := _m("dark")
-	var body := _m("body", 3)
-	var steel := _m("steel")
-	var rubber := _m("rubber")
-	var trit := _m("tritium")
-	match part:
-		"body":
-			b.block(body, Vector3(0, -0.011, -0.105), Vector3(0.028, 0.024, 0.21), Vector3.ZERO, 0.005)
-			for k in 4:
-				b.block(body, Vector3(0, -0.025, -0.14 - k * 0.016), Vector3(0.024, 0.005, 0.007))
-			b.block(body, Vector3(0, -0.06, 0.02), Vector3(0.03, 0.105, 0.048), Vector3(-0.25, 0, 0), 0.01, 1, Vector2(0.97, 0.97), Vector2.ONE)
-			b.block(rubber, Vector3(0, -0.062, 0.021), Vector3(0.031, 0.065, 0.034), Vector3(-0.25, 0, 0), 0.006)
-			b.block(body, Vector3(0, -0.003, 0.036), Vector3(0.026, 0.012, 0.026), Vector3(-0.35, 0, 0), 0.004)
-			b.block(body, Vector3(0, -0.045, -0.032), Vector3(0.01, 0.006, 0.062), Vector3.ZERO, 0.002)
-			b.block(body, Vector3(0, -0.033, -0.062), Vector3(0.01, 0.028, 0.007), Vector3.ZERO, 0.002)
-			b.block(dark, Vector3(-0.0155, 0.004, -0.05), Vector3(0.003, 0.006, 0.026), Vector3.ZERO, 0.001)
-			b.cyl(dark, Vector3(-0.0152, -0.012, 0.003), 0.0045, 0.003, Vector3.ZERO, 0, 10)
-			b.cyl(steel, Vector3(0.0145, 0.004, -0.085), 0.003, 0.002, Vector3.ZERO, 0, 8)
-			b.tube(steel, Vector3(0, 0.018, -0.244), 0.008, 0.0045, 0.012, Vector3.ZERO, 2, 14)
-		"handle":
-			# The slide (racked by hand, blown back by each shot).
-			b.block(dark, Vector3(0, 0.029, -0.115), Vector3(0.03, 0.058, 0.25), Vector3.ZERO, 0.006, 2, Vector2(0.94, 0.9), Vector2.ONE)
-			b.block(dark, Vector3(0, 0.063, -0.105), Vector3(0.012, 0.01, 0.17), Vector3.ZERO, 0.002)
-			for k in 5:
-				b.block(rubber, Vector3(0, 0.0683, -0.04 - k * 0.032), Vector3(0.0125, 0.0015, 0.012))
-			for k in 6:
-				b.block(rubber, Vector3(0, 0.032, -0.002 - k * 0.006), Vector3(0.0312, 0.034, 0.0022), Vector3(0.25, 0, 0))
-			for k in 4:
-				b.block(rubber, Vector3(0, 0.032, -0.19 - k * 0.007), Vector3(0.0296, 0.03, 0.0022), Vector3(-0.25, 0, 0))
-			b.block(steel, Vector3(0.0151, 0.04, -0.045), Vector3(0.0012, 0.018, 0.036))
-			b.block(rubber, Vector3(0, 0.0565, -0.205), Vector3(0.012, 0.003, 0.018))
-			b.block(dark, Vector3(0, 0.066, 0.0), Vector3(0.028, 0.016, 0.012), Vector3.ZERO, 0.002)
-			for s in [-1.0, 1.0]:
-				b.block(dark, Vector3(s * 0.009, 0.0765, 0.0), Vector3(0.009, 0.017, 0.012), Vector3.ZERO, 0.001)
-				b.block(trit, Vector3(s * 0.009, 0.0795, 0.0063), Vector3(0.003, 0.003, 0.001))
-			b.block(dark, Vector3(0, 0.0715, -0.225), Vector3(0.0045, 0.027, 0.008), Vector3.ZERO, 0.001)
-			b.block(trit, Vector3(0, 0.081, -0.2205), Vector3(0.0035, 0.0035, 0.001))
-		"mag":
-			b.block(dark, Vector3(0, -0.05, 0), Vector3(0.022, 0.1, 0.034), Vector3.ZERO, 0.003)
-			b.block(rubber, Vector3(0, -0.106, 0.002), Vector3(0.032, 0.012, 0.052), Vector3.ZERO, 0.004)
-			b.cyl(_m("brass"), Vector3(0, 0.002, -0.002), 0.0045, 0.028, Vector3.ZERO, 2, 10)
-		"trigger":
-			b.block(steel, Vector3(0, -0.011, 0), Vector3(0.006, 0.022, 0.007), Vector3(0.1, 0, 0), 0.001)
-		"flash":
-			b.flash_star(_flash_mat(), 0.06, 0.016, 3, 5, 0.03)
-		"flash2":
-			b.flash_star(_flash_mat(), 0.04, 0.012, 2, 0)
-
 
 ## Hands and guns get their own soft key light so they stay readable in dark rooms. It lights nothing else.
 func _light_hands() -> void:
