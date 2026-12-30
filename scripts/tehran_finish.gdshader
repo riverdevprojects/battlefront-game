@@ -21,5 +21,5 @@ void fragment(){
 	METALLIC=COLOR.a*.31;
 	NORMAL_MAP=texture(pit,tex*.67).rgb;
 	NORMAL_MAP_DEPTH=.51-.24*COLOR.a;
-	if (!FRONT_FACING) NORMAL=-NORMAL;
+	if (!FRONT_FACING) NORMAL_MAP_DEPTH=0.;
 }

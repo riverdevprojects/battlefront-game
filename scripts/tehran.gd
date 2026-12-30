@@ -949,6 +949,7 @@ func build() -> void:
 	if is_inside_tree():
 		get_viewport().use_occlusion_culling = true
 	_load_kit()
+	_textiles()
 	_environment()
 	_ground()
 	for bd in BUILDINGS:
@@ -959,7 +960,16 @@ func build() -> void:
 	_spawns()
 	_roof_plant()
 	_city()
+	_garden()
 	_commit(_details, "Flashings", false, 68.)
+	_details = Geo.new()
+	for bd in BUILDINGS:
+		if bd.enter:
+			for k in bd.n: _room(bd,k)
+			_commit(_details,"Millwork",false,23.)
+			_details = Geo.new()
+	_commit(_contact,"Contacts",false)
+	_contact = Geo.new()
 	_flush_instances()
 
 func _environment() -> void:
@@ -1016,14 +1026,14 @@ func _environment() -> void:
 	sun.light_color = Color(1.0, 0.8, 0.6)
 	sun.light_energy = 3.45
 	sun.shadow_enabled = true
-	sun.shadow_blur = 1.2
+	sun.shadow_blur = .85
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 41.0
 	sun.directional_shadow_split_1 = 0.26
 	sun.directional_shadow_split_2 = 0.18
 	sun.directional_shadow_split_3 = 0.45
-	sun.shadow_bias = 0.04
-	sun.shadow_normal_bias = 1.2
+	sun.shadow_bias = 0.023
+	sun.shadow_normal_bias = .55
 	add_child(sun)
 	sun.look_at_from_position(Vector3.ZERO, -_sun_dir, Vector3.UP)
 
@@ -1250,7 +1260,7 @@ func _spawns() -> void:
 			[Vector3(24.0, 0, 2.0), Vector3(28.0, 0, 4.0)], [Vector3(56.0, 0, 40.0), Vector3(62.0, 0, 45.0)],
 			[Vector3(25.0, 0, 41.0), Vector3(27.0, 0, 46.0)], [Vector3(31.5, 0, 32.0), Vector3(31.5, 0, 44.0)]]:
 		droid_spawns.append([s[0], [s[0], s[1]]])
-	pickups = [["stim", Vector3(5.0, 0.4, 20.0)], ["armor", Vector3(25.0, 9.6 + 0.4, 15.0)], ["ammo", Vector3(40.0, 0.4, 39.0)],
+	pickups = [["stim", Vector3(8.2, 0.4, 7.8)], ["armor", Vector3(25.0, 9.6 + 0.4, 15.0)], ["ammo", Vector3(40.0, 0.4, 39.0)],
 		["stim", Vector3(57.0, 0.4, 42.0)], ["ammo", Vector3(14.5, 6.4 + 0.4, 6.0)], ["stim", Vector3(52.0, 9.6 + 0.4, 31.0)]]
 
 # Detail batches. Instance colours are linear multipliers of the baked vertex paint.
@@ -1490,6 +1500,7 @@ func _roof_plant() -> void:
 		if key == "tank" and rng.randf() < .48: tint = Color(.079,.32,.54)
 		_item(key,p,rng.randf_range(-.45,.18) if key=="dish" else 0.,1.,tint,0.,key!="dish")
 		_occlude_prop(p,size)
+		_shadow(p,size)
 		if key == "tank":
 			_details.color = Color(.14,.18,.19,.54)
 			_details.cyl("trim",p+Vector3(0,.09,.71),p+Vector3(0,.09,1.03),.031)
@@ -1563,3 +1574,318 @@ func _city() -> void:
 			if dist<71:
 				_item("antenna",p+Vector3(2.7,height*1.12,-2.5),rng.randf_range(0,PI))
 				_item("tank",p+Vector3(-2.3,height*1.01,1.5))
+
+# Poly Haven glTFs. Fuse the submeshes of each appliance by finish, once,
+# preserving author normals, UVs and textures. Canonical foot is centre of footprint.
+var _stock := {}
+func _stock_mesh(key: String) -> Mesh:
+	if _stock.has(key): return _stock[key]
+	var src: Node = load("res://assets/models/%s/%s.gltf" % [key,key]).instantiate()
+	var tools := {}
+	for obj in src.find_children("*", "MeshInstance3D", true, false):
+		var xf: Transform3D = obj.transform
+		var parent: Node = obj.get_parent()
+		while parent != src:
+			xf = parent.transform * xf
+			parent = parent.get_parent()
+		for i in obj.mesh.get_surface_count():
+			var mat: Material = obj.get_active_material(i)
+			if not tools.has(mat):
+				var st := SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				st.set_material(mat)
+				tools[mat] = st
+			tools[mat].append_from(obj.mesh,i,xf)
+	var mesh := ArrayMesh.new()
+	for mat in tools:
+		tools[mat].commit(mesh)
+	_stock[key] = mesh
+	src.free()
+	return mesh
+
+func _furnish(key: String, p: Vector3, forward: Vector3, height: float, solid := true, distance := 19.) -> Vector3:
+	var m := _stock_mesh(key)
+	var bb := m.get_aabb()
+	var s := height/bb.size.y
+	var basis := Basis(Vector3.UP,atan2(forward.x,forward.z)).scaled(Vector3.ONE*s)
+	var center := bb.get_center()
+	center.y = bb.position.y
+	var xf := Transform3D(basis,p-basis*center)
+	_instance(m,xf,null,Color.WHITE,distance,false)
+	var sz := (xf*bb).size
+	if solid:
+		_occlude_prop(p,sz*Vector3(.91,1,.91))
+		_shadow(p,sz)
+	return sz
+
+func _shadow(p: Vector3, size: Vector3) -> void:
+	var x := Vector3.RIGHT*(size.x*.66+.13)
+	var z := Vector3.BACK*(size.z*.66+.13)
+	p.y += .028
+	_contact.quad_uv("shade",p-x-z,p+x-z,p+x+z,p-x+z,Vector3.UP,Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN)
+
+func _textiles() -> void:
+	var rug := StandardMaterial3D.new()
+	rug.albedo_texture = load("res://assets/textures/tehran/medallion.png")
+	rug.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	rug.vertex_color_use_as_albedo = true
+	rug.roughness = .91
+	rug.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mats["rug"] = rug
+	var shade := ShaderMaterial.new()
+	shade.shader = Shader.new()
+	shade.shader.code = """shader_type spatial;
+render_mode unshaded, blend_mix;
+void fragment(){
+	vec2 d=abs(UV-vec2(.5))*2.;
+	ALPHA=.72*(1.-smoothstep(.35,1.,max(d.x,d.y)+dot(d,d)*.12));
+	ALBEDO=vec3(.009,.006,.004);
+}"""
+	_mats["shade"] = shade
+	var glow := StandardMaterial3D.new()
+	glow.emission_enabled = true
+	glow.emission = Color(1.,.66,.27)
+	glow.emission_energy_multiplier = 5.0
+	_mats["glow"] = glow
+
+func _carpet(p: Vector3, axis: Vector3, w: float, tint: Color) -> void:
+	var z := axis*w*.75
+	var x := axis.cross(Vector3.UP)*w*.5
+	_details.color = tint
+	p.y += .017
+	_details.quad_uv("rug",p-x-z,p+x-z,p+x+z,p-x+z,Vector3.UP,Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN)
+	_details.color = Color(.57,.46,.35,.1)
+	for side in [-1,1]:
+		var edge: Vector3 = p+z*side
+		for i in 65:
+			var a := edge+x*(i/32.-1.)
+			var b: Vector3 = a+axis*side*rng.randf_range(.04,.08)
+			_details.quad("trim",a,a+x*.019,b+x*.014,b,Vector3.UP)
+
+func _room(bd: Dictionary, floor_index: int) -> void:
+	var y := STOREY*floor_index
+	var f: Dictionary = bd.frame
+	var u: Vector3 = f.U
+	var w: Vector3 = f.W
+	var width: float = f.iw
+	var depth: float = f.id
+	var at := func(x: float,z: float) -> Vector3: return _cp(f,x,y,z)
+	var choice := rng.randi_range(0,2)
+	var c := (width+CORE_W+TC)*.5
+	var rug_tint: Color = [Color.WHITE, Color(.79,.69,.48),Color(.63,.79,1)][choice]
+	_carpet(at.call(c,depth*.51),w,minf(4.55,depth*.51),rug_tint)
+	# Kitchen occupies the return of the L, leaving both stair and street approach clear.
+	var stove: Vector3 = at.call(.46,CORE_D+1.14)
+	if floor_index==0 and bd.id in ["B3", "B9", "B10"]:
+		stove = at.call(.46,CORE_D+1.02)
+	_furnish("electric_stove",stove,u,.91,true,14.)
+	var cab: Vector3 = at.call(.39,CORE_D+2.38)
+	_furnish("painted_wooden_cabinet",cab,u,1.08)
+	_item("samovar",cab+Vector3.UP*1.08,atan2(u.x,u.z),.81,Color.WHITE,14)
+	var shelf: Vector3 = at.call(CORE_W+TC+.21,2.47)
+	_furnish("Shelf_01",shelf,u,2.06)
+	# Stacks of old cloth-bound books, irregular heights and brass spine labels.
+	for h in [.11,.495,.886,1.28,1.68]:
+		var j := -.43
+		while j<.4:
+			var thick := rng.randf_range(.028,.093)
+			var ht := rng.randf_range(.18,.325)
+			var book: Vector3 = shelf+w*j+u*.055+Vector3.UP*(h+ht*.5)
+			_details.color = [IRON,Color(.21,.045,.021,.04),Color(.21,.18,.067,.1),PATINA][rng.randi_range(0,3)]
+			_details.box("trim",book,w.abs()*thick+u.abs()*.19+Vector3.UP*ht)
+			_details.color = BRASS
+			_details.box("trim",book+u*.097+Vector3.UP*.051,w.abs()*(thick-.006)+u.abs()*.005+Vector3.UP*.016,51)
+			j += thick+.006
+	# Sitting room. Keep a metre-clear path either side of the droid patrol axis.
+	var long_side := width-CORE_W-TC < depth
+	var sofa: Vector3 = at.call(width-.57,depth*.47) if long_side else at.call(c,depth-.53)
+	var forward := -u if long_side else -w
+	if bd.id == "B9" and floor_index==0: sofa -= w*1.94
+	if choice!=2:
+		_furnish("Sofa_01",sofa,forward,1.03)
+	else:
+		var yaw := atan2(forward.x,forward.z)
+		_item("toshak",sofa,yaw,1.26,rug_tint,21)
+		for i in [-1,0,1]:
+			_item("poshti",sofa+forward.cross(Vector3.UP)*i*.76-forward*.22+Vector3.UP*.111,yaw,1.2,rug_tint,19)
+		_occlude_prop(sofa,forward.abs()*.78+forward.cross(Vector3.UP).abs()*2.33+Vector3.UP*.39)
+		_shadow(sofa,forward.abs()*.78+forward.cross(Vector3.UP).abs()*2.33)
+	var table := sofa+forward*1.18
+	_furnish("WoodenTable_01",table,forward,.5)
+	_item("samovar",table+Vector3.UP*.5+forward.cross(Vector3.UP)*.5,1.5,.85,Color.WHITE,15)
+	var chair := sofa+forward.cross(Vector3.UP)*1.78+forward*.65
+	if floor_index>0 and choice!=2:
+		_furnish("ArmChair_01",chair,(sofa-chair+forward*2.).normalized(),1.02,true,14)
+	var lamp: Vector3 = at.call(c,depth*.53)
+	_pendant(lamp,choice)
+	# Deep rooms have a second seating bay under the end windows.
+	if depth > 11.3 and floor_index>0:
+		var end: Vector3 = at.call(2.7,depth-1.15)
+		_carpet(end-w*.82,u,2.4,Color(.82,.68,.49))
+		_furnish("Sofa_01",end,-w,1.01)
+		var tea := end-w*1.19
+		_furnish("WoodenTable_01",tea,-w,.46)
+		_item("samovar",tea+Vector3.UP*.46,atan2(-w.x,-w.z),.73,Color.WHITE,15)
+		_furnish("ArmChair_01",tea-u*1.62,u-w*.34,1.08)
+		_furnish("ArmChair_01",tea+u*1.62,-u-w*.23,1.08)
+		_pendant(tea,1)
+		var console: Vector3 = at.call(width-.39,depth-2.7)
+		_furnish("painted_wooden_cabinet",console,-u,1.13)
+		_furnish("Television_01",console+Vector3.UP*1.13,-u,.54,false)
+		var h: Vector3 = at.call(width-.07,1.81)+Vector3.UP*1.71
+		_tapestry(h,w,1.12)
+	if not bd.win.has("e" if u.x>0 else "w") or bd.win.get("e" if u.x>0 else "w",0)>floor_index:
+		_tapestry(sofa-forward*.49+Vector3.UP*1.85,w,1.32)
+	# Soft drapes flank the windows; folds turn toward the tie-backs.
+	if floor_index>0:
+		var wall_z: float = bd.r.end.y-T-.103 if w.z>0 else bd.r.position.y+T+.103
+		if bd.win.has("s" if w.z>0 else "n"):
+			var a := Vector3(bd.r.position.x+.56,y+2.74,wall_z)
+			var b := Vector3(bd.r.end.x-.56,y+2.74,wall_z)
+			_details.color = BRASS
+			_details.cyl("trim",a,b,.024)
+			for j in 4:
+				var anchor := a.lerp(b,float(j)/3.)
+				for i in 18:
+					var x := (i-9)*.052
+					var a1 := anchor+Vector3.RIGHT*x+w*sin(i*1.74)*.074
+					var a2 := anchor+Vector3.RIGHT*(x+.052)+w*sin((i+1)*1.74)*.074
+					var b1 := a1-Vector3.UP*2.32-w*.034+Vector3.RIGHT*x*.17
+					var b2 := a2-Vector3.UP*2.32-w*.034+Vector3.RIGHT*(x+.052)*.17
+					_details.color = Color(.4,.275,.153,.12)*(.86+.28*cos(i*1.74))
+					_details.quad("trim",a1,a2,b2,b1,(a2-a1).cross(b1-a1).normalized())
+					_details.color = Color(.33,.061,.031,.06)
+					_details.quad("trim",b1-w*.004,b2-w*.004,b2-w*.004+Vector3.UP*.08,b1-w*.004+Vector3.UP*.08,-w)
+	# Stained timber skirting / plaster cornice.
+	var r: Rect2 = bd.r.grow(-T)
+	var ctr := Vector3(r.get_center().x,y,r.get_center().y)
+	for dir in [Vector3.LEFT,Vector3.RIGHT,Vector3.FORWARD,Vector3.BACK]:
+		var size := Vector3(r.size.x,0,r.size.y)
+		var wall: Vector3 = ctr+dir*size*.5
+		var run: Vector3 = dir.cross(Vector3.UP).abs()*size
+		_details.color = Color(.43,.37,.31,.25)
+		_details.box("trim",wall+Vector3.UP*2.909,run+dir.abs()*.17+Vector3.UP*.13)
+		_details.color = Color(.12,.061,.031,.17)
+		_details.box("trim",wall+Vector3.UP*2.819,run+dir.abs()*.093+Vector3.UP*.047)
+		if floor_index>0:
+			_details.box("trim",wall+Vector3.UP*.084,run+dir.abs()*.124+Vector3.UP*.192)
+
+func _pendant(p: Vector3,variant: int) -> void:
+	var a := p+Vector3.UP*2.35
+	_details.color = IRON
+	_details.cyl("trim",a,a+Vector3.UP*.65,.012)
+	_details.cyl("trim",a+Vector3.UP*.56,a+Vector3.UP*.63,.085)
+	_details.color = BRASS if variant==1 else PATINA
+	_details.lathe("trim",a,PackedVector2Array([Vector2(.27,.04),Vector2(.28,.065),Vector2(.13,.19),Vector2(.059,.21),Vector2(.049,.28)]),14,false)
+	_details.color = Color.WHITE
+	_details.lathe("glow",a,PackedVector2Array([Vector2(.02,-.08),Vector2(.083,-.048),Vector2(.106,.01),Vector2(.09,.09)]),12)
+	_local_lamp(a-Vector3.UP*.18,4.1,2.15)
+
+func _local_lamp(at: Vector3, radius: float, power: float) -> void:
+	var lamp := OmniLight3D.new()
+	lamp.position = at
+	lamp.light_color = Color(1.,.69,.39)
+	lamp.light_energy = power
+	lamp.omni_range = radius
+	lamp.omni_attenuation = 1.43
+	lamp.distance_fade_enabled = true
+	lamp.distance_fade_begin = 14
+	lamp.distance_fade_length = 6
+	add_child(lamp)
+
+func _pool(p: Vector3,x: float,z: float) -> void:
+	var dims := Vector3(x,.43,z)
+	_occlude_prop(p,dims)
+	_shadow(p,dims)
+	_details.color = Color.WHITE
+	_details.box("pooltile",p+Vector3.UP*.18,Vector3(x,.36,z))
+	for dir in [Vector3.FORWARD,Vector3.BACK,Vector3.LEFT,Vector3.RIGHT]:
+		var c: Vector3 = p+dir*(dims*.5-Vector3.ONE*.09)
+		var axis: Vector3 = dir.cross(Vector3.UP).abs()
+		var edge: Vector3 = axis*(dims-Vector3.ONE*(.35 if abs(dir.x)>.5 else .0))
+		var pieces := ceili(edge.length()/.53)
+		for j in pieces:
+			var mid := c+edge*((j+.5)/pieces-.5)+Vector3.UP*.41
+			_details.color = Color(.6,.64,.56,.31)*rng.randf_range(.8,1.16)
+			_details.bbox("trim",mid,edge/pieces-axis*.006+dir.abs()*.225+Vector3.UP*.12,.013)
+	_details.color = Color.WHITE
+	_details.box("water",p+Vector3.UP*.379,Vector3(x-.32,.01,z-.32),4)
+	_details.color = BRASS
+	_details.lathe("trim",p,PackedVector2Array([Vector2(.125,.38),Vector2(.085,.49),Vector2(.063,.53),Vector2(.055,.61)]),12)
+	for i in 10:
+		var dir := Vector3.BACK.rotated(Vector3.UP,TAU*i/10.)
+		for j in 6:
+			var a := j/6.
+			var b := (j+1)/6.
+			_details.cyl("stream",p+dir*a*.66+Vector3.UP*(.59+.99*a-1.21*a*a),p+dir*b*.66+Vector3.UP*(.59+.99*b-1.21*b*b),.008,4,false)
+
+func _line(a: Vector3,b: Vector3) -> void:
+	_wire(a,b,.36)
+	var flat := (b-a)*Vector3(1,0,1)
+	var n := int(flat.length()/1.11)
+	var yaw := atan2(-flat.z,flat.x)
+	for i in range(1,n):
+		var t := float(i)/n
+		var p := a.lerp(b,t)-Vector3.UP*t*(1.-t)*1.44
+		var key: String = ["towel","trousers","shirt","shirt","sheet"][rng.randi_range(0,4)]
+		if key=="sheet" and i%2==1: key="shirt"
+		var tint: Color = [Color(.89,.86,.78),Color(.38,.047,.038),Color(.055,.125,.21),Color(.34,.45,.47),Color(.84,.51,.17)][rng.randi_range(0,4)]
+		_item(key,p,yaw+rng.randf_range(-.14,.14),.94,tint,37)
+		_details.color = Color(.51,.33,.19,.14)
+		for k in [-1,1]:
+			_details.box("trim",p+flat.normalized()*k*.19,Vector3(.023,.085,.04))
+
+func _garden() -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://scripts/tehran_water.gdshader")
+	mat.set_shader_parameter("ripples",load("res://assets/textures/tehran/concrete_normal.jpg"))
+	mat.set_shader_parameter("tile",load("res://assets/textures/tehran/tiles_color.jpg"))
+	_mats["water"] = mat
+	var jet := StandardMaterial3D.new()
+	jet.albedo_color = Color(.36,.76,.9)
+	jet.roughness = .45
+	jet.emission_enabled = true
+	jet.emission = Color(.15,.32,.36)
+	_mats["stream"] = jet
+	_pool(Vector3(5.32,0,16.5),3.85,2.7)
+	_pool(Vector3(2.84,0,40.),3.33,2.25)
+	_pool(Vector3(58.8,0,40.7),4.25,2.5)
+	for tree in [["tree0",1.75,13.5,1.12],["tree1",8.52,14.15,1.],["cypress",1.48,19.64,.98],
+			["tree0",1.45,37.86,1.12],["cypress",1.4,45.,1.1],["tree1",51.22,19.81,1.1],
+			["tree1",54,41.,1.3],["cypress",62.3,38.,1.],["tree0",23.7,44.7,1.1],["cypress",17.7,16.3,1.03]]:
+		var p := Vector3(tree[1],0,tree[2])
+		_item(tree[0],p,rng.randf_range(-PI,PI),tree[3],Color.WHITE,39,true)
+		if tree[0] != "cypress":
+			var leaves: Mesh = _kit[tree[0]][1][0]
+			_instance(leaves, Transform3D(Basis(Vector3.UP,.84).scaled(Vector3.ONE*tree[3]*.95), p+Vector3.UP*.28), _mat("trim"), Color(.56,.72,.39,.08),28,false)
+		_occlude_prop(p,Vector3(.71,2.4,.71))
+		_details.color = Color(.24,.137,.074,.23)
+		_details.lathe("trim",p,PackedVector2Array([Vector2(.58,0),Vector2(.61,.23),Vector2(.65,.27),Vector2(.65,.32),Vector2(.53,.33),Vector2(.51,.23)]),16)
+		_shadow(p,Vector3(1.48,.34,1.48))
+	for row in [[1.8,17.8],[2.4,18.1],[2.1,17.44],[7.82,12.],[7.28,12.1],[6.87,12.15],[7.75,18.21],
+			[3.31,37.05],[3.94,37.1],[4.35,37.36],[7.19,37.31],[7.06,38.1],[7.59,37.76],[1.01,42.4],
+			[51.3,14.43],[51.85,15.12],[57.3,43.5],[56.7,43.65],[21.6,19.5],[22.2,19.36]]:
+		var p := Vector3(row[0],0,row[1])
+		if row[0]>20 and row[0]<23: p.y = 9.6
+		var s := rng.randf_range(1.,1.76)
+		_details.color = Color(.37,.114,.054,.21)*rng.randf_range(.61,1.28)
+		_details.lathe("trim",p,PackedVector2Array([Vector2(.12*s,0.),Vector2(.161*s,.238*s),Vector2(.18*s,.24*s),Vector2(.18*s,.29*s),Vector2(.154*s,.29*s),Vector2(.15*s,.26*s)]),12)
+		_item("geranium",p+Vector3.UP*.25*s,0,s,Color.WHITE,21)
+		_shadow(p,Vector3(.28*s,.1,.28*s))
+	for pair in [[Vector3(.3,5.34,40),Vector3(9.8,5.78,38.45)], [Vector3(1.,4.56,16.),Vector3(9.9,4.27,13.7)],
+			[Vector3(10,6.06,19.5),Vector3(20,6.58,16.8)], [Vector3(15,5.1,22),Vector3(16.5,4.44,25.5)],
+			[Vector3(22,5.15,22),Vector3(24.,5.5,25.5)],[Vector3(38,5.5,22),Vector3(41,5.35,25.5)],
+			[Vector3(30,5.95,12.9),Vector3(33,5.48,10.52)],[Vector3(30,5.15,28.46),Vector3(33,5.21,27.91)],
+			[Vector3(43,4.5,18.9),Vector3(53.,5.1,20.71)],[Vector3(26.,10.55,8.),Vector3(21.,10.57,6.22)]]:
+		_line(pair[0],pair[1])
+	for p in [Vector3(1.33,0,16), Vector3(2.55,0,13.23), Vector3(8.92,0,19.03),Vector3(2.7,0,45.4),Vector3(52,9.6,34.65),Vector3(5.1,6.4,27.6)]:
+		_furnish("plastic_monobloc_chair_01",p,Vector3.BACK.rotated(Vector3.UP,rng.randf_range(-PI,PI)),.91,true,21)
+
+func _tapestry(center: Vector3, axis: Vector3, width: float) -> void:
+	var x := axis*width*.5
+	var y := Vector3.UP*width*.67
+	_details.color = Color(.83,.8,.74)
+	_details.quad_uv("rug",center-x+y,center+x+y,center+x-y,center-x-y,Vector3.RIGHT,Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN)
+	_details.color = BRASS
+	_details.cyl("trim",center-x*1.19+y,center+x*1.19+y,.026)
+	_details.cyl("trim",center-x*1.04-y,center+x*1.04-y,.017)
