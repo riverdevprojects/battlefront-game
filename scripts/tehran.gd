@@ -1570,6 +1570,10 @@ func _city() -> void:
 	city_mesh.color = Color(.74,.72,.69,.25)
 	city_mesh.box("city",Vector3(.23,1.055,-.22),Vector3(.29,.132,.31))
 	var mesh := city_mesh.commit(_mat)
+	# Keep skyline variation independent of the later foliage and room placement rolls.
+	var skyline := RandomNumberGenerator.new()
+	skyline.seed = 2137
+	var finishes := [Color(1.,.64,.43), Color(.64,.74,.81), Color(1.,.95,.82), Color(.78,.56,.49)]
 	for x in range(-17,23):
 		for z in range(-17,21):
 			if x>=0 and x<6 and z>=0 and z<4: continue
@@ -1579,11 +1583,19 @@ func _city() -> void:
 			var height := 3.15*rng.randi_range(2,4) if not high else 3.15*rng.randi_range(5,9)
 			if dist<49: height = rng.randi_range(2,3)*3.15
 			if dist>60: height += .023*(dist-60.)
-			if x<0 and z<0 and absf(float(x)/z-1.)<.4: height = 6.3
+			if x<0 and z<0 and absf(float(x)/z-1.)<.4:
+				height = 6.3 # Keep the sightline to Milad Tower.
+			elif dist>52:
+				height = maxf(4.2, height + 3.15*skyline.randi_range(-1,2))
 			var sz := Vector3(rng.randf_range(7.1,10.8),height,rng.randf_range(9.2,11.6))
-			var color := Color(.94,.83,.74)*rng.randf_range(.55,1.)
+			var finish := Color(.94,.83,.74)
+			if dist>49: finish = finishes[skyline.randi_range(0,finishes.size()-1)]
+			var color := finish*rng.randf_range(.55,1.)
 			color.a = 1
-			var rot := Basis(Vector3.UP,rng.randf_range(-.1,.1)) if dist>52 else Basis.IDENTITY
+			var yaw := rng.randf_range(-.18,.18) if dist>52 else 0.
+			# Half turns move the roof hut without turning the window UVs edge-on.
+			if dist>71 and skyline.randf()<.5: yaw += PI
+			var rot := Basis(Vector3.UP,yaw)
 			_instance(mesh,Transform3D(rot*Basis.IDENTITY.scaled(sz),p),_mat("city"),color,0,false)
 			if dist<71:
 				_item("antenna",p+Vector3(2.7,height*1.12,-2.5),rng.randf_range(0,PI))
