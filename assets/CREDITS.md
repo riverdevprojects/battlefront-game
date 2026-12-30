@@ -1,2 +1,10 @@
-All textures and models in this folder come from https://polyhaven.com and are CC0 (public domain).
+Textures and models in this folder, other than the player ones listed below, come from https://polyhaven.com and are CC0 (public domain).
 The list of asset names is in `tools/fetch_assets.py`.
+
+## First-person player (`models/player/`, `textures/player/`)
+
+Built by `tools/playergen.py`. All sources are CC0 (public domain):
+the hand mesh, skeleton and weights from the MakeHuman base mesh
+(https://github.com/makehumancommunity/makehuman, `data/3dobjs/base.obj`, `data/rigs/default*`),
+and textures Fabric045, Leather026 and Metal032 from https://ambientcg.com.
+The carbine and sleeves are modelled by the script itself.
