@@ -248,10 +248,10 @@ class Geo:
 
 ## name: [texture set, parameters]. Textures are CC0 from Poly Haven (tools/fetch_tehran_assets.py).
 const MATS := {
-	"brick": ["brick", {"scale": 0.5, "normal_depth": 1.4, "antitile": 0.0, "grime": 0.55, "streaks": 0.7, "damp": 0.7, "tint": Color(1.12, 1.02, 0.9), "desat": 0.25}],
-	"brick2": ["brick2", {"scale": 1.0, "normal_depth": 1.3, "antitile": 0.0, "grime": 0.5, "streaks": 0.6, "damp": 0.7, "tint": Color(0.98, 0.92, 0.84), "desat": 0.4}],
-	"plaster": ["plaster", {"scale": 0.45, "normal_depth": 1.2, "grime": 0.7, "streaks": 0.9, "damp": 0.8, "tint": Color(1.0, 0.94, 0.84), "variation": 0.25}],
-	"render": ["concrete", {"scale": 0.3, "normal_depth": 1.0, "grime": 0.8, "streaks": 1.0, "damp": 0.8, "tint": Color(1.05, 0.98, 0.88), "variation": 0.3}],
+	"brick": ["brick", {"scale": 0.5, "normal_depth": 1.06, "antitile": 0.0, "variation": .48, "grime": .91, "streaks": 0.28, "damp": 0.7, "tint": Color(1.12, 1.02, 0.9), "desat": 0.25}],
+	"brick2": ["brick2", {"scale": 1.54, "normal_depth": 1.3, "antitile": 0.0, "variation": 0.37, "grime": .97, "streaks": 0.31, "damp": 0.7, "tint": Color(0.98, 0.92, 0.84), "desat": 0.4}],
+	"plaster": ["plaster", {"scale": 0.45, "normal_depth": 1.2, "grime": 0.7, "streaks": 0.3, "damp": 0.8, "tint": Color(1.0, 0.94, 0.84), "variation": 0.25}],
+	"render": ["concrete", {"scale": 0.3, "normal_depth": 1.0, "grime": 0.8, "streaks": 0.26, "damp": 0.8, "tint": Color(1.05, 0.98, 0.88), "variation": 0.3}],
 	"whitewall": ["whitewall", {"scale": 0.4, "normal_depth": 0.6, "grime": 0.15, "streaks": 0.05, "damp": 0.25, "tint": Color(1.08, 1.03, 0.95), "variation": 0.08}],
 	"ceiling": ["whitewall", {"scale": 0.4, "normal_depth": 0.4, "grime": 0.05, "streaks": 0.0, "damp": 0.0, "tint": Color(1.1, 1.07, 1.0), "variation": 0.05}],
 	"roof": ["roof", {"scale": 0.28, "normal_depth": 1.0, "grime": 0.7, "streaks": 0.0, "damp": 0.0, "tint": Color(0.95, 0.9, 0.84), "variation": 0.3}],
@@ -263,7 +263,7 @@ const MATS := {
 	"rust": ["rust", {"scale": 0.6, "normal_depth": 0.8, "grime": 0.2, "streaks": 0.3, "damp": 0.0, "metal": 0.5, "rough_mul": 0.9}],
 	"steel": ["rust", {"scale": 0.8, "normal_depth": 0.6, "grime": 0.2, "streaks": 0.0, "damp": 0.0, "metal": 0.6, "rough_mul": 0.8, "tint": Color(0.36, 0.37, 0.38)}],
 	"corrugated": ["corrugated", {"scale": 0.5, "normal_depth": 1.2, "grime": 0.4, "streaks": 0.5, "damp": 0.0, "metal": 0.5}],
-	"concrete": ["concrete", {"scale": 0.4, "normal_depth": 1.0, "grime": 0.6, "streaks": 0.6, "damp": 0.5, "tint": Color(0.98, 0.95, 0.9)}],
+	"concrete": ["concrete", {"scale": 0.4, "normal_depth": 1.0, "grime": 0.6, "streaks": 0.24, "damp": 0.5, "tint": Color(0.98, 0.95, 0.9)}],
 	"coping": ["concrete", {"scale": 0.7, "normal_depth": 1.3, "grime": 0.8, "streaks": 0.2, "damp": 0.0, "tint": Color(0.92, 0.88, 0.82)}],
 	"paving": ["paving", {"scale": 0.5, "normal_depth": 1.0, "grime": 0.4, "streaks": 0.0, "damp": 0.0, "tint": Color(1.1, 1.0, 0.9)}],
 	"parquet": ["parquet", {"scale": 0.5, "normal_depth": 0.5, "grime": 0.1, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.8}],
@@ -663,6 +663,7 @@ func _building(bd: Dictionary) -> void:
 				var base_y := k * STOREY + 1.6
 				ops.append(_op(wc - start - 0.35, wc - start + 0.35, base_y + 0.85, base_y + 1.75, "round" if bd.arch != "flat" else "flat"))
 		_wallmesh(g, sw.a, sw.b, 0.0, H, T, sw.out, ext, "whitewall" if enter else ext, ops, sw.caps | 4, true, not enter, enter)
+		_facade(sw, ops, H, n, win.has(side) or not enter)
 		if not enter:
 			# Ground props for a solid block: the whole wall line.
 			var pa := Vector3(sw.a.x, 0, sw.a.y) + Vector3(sw.out.x, 0, sw.out.y) * T * 0.5
@@ -729,6 +730,8 @@ func _building(bd: Dictionary) -> void:
 		var inner := Rect2(r.position + Vector2(T, T), r.size - Vector2(2 * T, 2 * T))
 		g.box("roof", Vector3(inner.get_center().x, H - 0.11, inner.get_center().y), Vector3(inner.size.x, 0.22, inner.size.y), 4)
 		_shape(Vector3(r.size.x, H, r.size.y), Vector3(r.get_center().x, H * 0.5, r.get_center().y))
+		# Only the landing behind the second flight has standing clearance.
+		if bd.id == "SHED": inner = Rect2(inner.position.x, 16.85, inner.size.x, .8)
 		_floor(inner, H)
 	var mi := _commit(g, bd.id)
 	bd["mesh"] = mi
@@ -841,7 +844,7 @@ func _steel_stair(a: Vector3, top: Vector3, b: Vector3, width := 1.0) -> void:
 	var dir := Vector3(run.x, 0, run.y).normalized()
 	var side := Vector3(-dir.z, 0, dir.x)
 	var slope := rad_to_deg(atan2(top.y - a.y, run.length()))
-	assert(slope <= 40.5, "stair too steep: %s" % slope)
+	assert(slope <= 40.0, "stair too steep: %s" % slope)
 	var steps := int(ceil((top.y - a.y) / 0.19))
 	var rise := (top.y - a.y) / steps
 	var tread := run.length() / steps
@@ -945,6 +948,7 @@ func build() -> void:
 	add_child(_bodies)
 	if is_inside_tree():
 		get_viewport().use_occlusion_culling = true
+	_load_kit()
 	_environment()
 	_ground()
 	for bd in BUILDINGS:
@@ -953,13 +957,17 @@ func build() -> void:
 	_roof_links()
 	_far()
 	_spawns()
+	_roof_plant()
+	_city()
+	_commit(_details, "Flashings", false, 68.)
+	_flush_instances()
 
 func _environment() -> void:
 	var we := WorldEnvironment.new()
 	var e := Environment.new()
 	# Sun low in the west-south-west.
 	var az := deg_to_rad(250.0)   # compass bearing of the sun
-	var el := deg_to_rad(13.0)
+	var el := deg_to_rad(17.0)
 	_sun_dir = Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el)).normalized()
 	var sky := Sky.new()
 	var sm := ShaderMaterial.new()
@@ -973,16 +981,16 @@ func _environment() -> void:
 	e.background_mode = Environment.BG_SKY
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.75
-	e.ambient_light_sky_contribution = 0.85
-	e.ambient_light_color = Color(0.62, 0.55, 0.5)
+	e.ambient_light_energy = 0.96
+	e.ambient_light_sky_contribution = 0.28
+	e.ambient_light_color = Color(0.43, 0.56, 0.72)
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.tonemap_mode = Environment.TONE_MAPPER_AGX
 	e.tonemap_exposure = 1.05
 	e.glow_enabled = true
 	e.glow_intensity = 0.55
-	e.glow_bloom = 0.06
-	e.glow_hdr_threshold = 1.2
+	e.glow_bloom = 0.025
+	e.glow_hdr_threshold = 1.9
 	e.ssao_enabled = true
 	e.ssao_radius = 1.2
 	e.ssao_intensity = 1.6
@@ -991,9 +999,9 @@ func _environment() -> void:
 	e.ssr_enabled = false
 	e.fog_enabled = true
 	e.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	e.fog_light_color = Color(0.78, 0.62, 0.48)
+	e.fog_light_color = Color(0.67, 0.58, 0.49)
 	e.fog_light_energy = 1.0
-	e.fog_density = 0.0042
+	e.fog_density = 0.0075
 	e.fog_sun_scatter = 0.35
 	e.fog_aerial_perspective = 0.25
 	e.fog_sky_affect = 0.0
@@ -1006,7 +1014,7 @@ func _environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.light_color = Color(1.0, 0.8, 0.6)
-	sun.light_energy = 2.6
+	sun.light_energy = 3.45
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.2
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -1084,7 +1092,7 @@ func _roof_links() -> void:
 	_steel_stair(Vector3(47.6, lo, 10.0), Vector3(43.35, y, 10.0), Vector3(42.25, y, 10.0))
 	_steel_stair(Vector3(15.4, lo, 31.0), Vector3(19.65, y, 31.0), Vector3(20.75, y, 31.0))
 	# Yard stair onto the shed, and the bridge stair on up to the roof of B2.
-	_steel_stair(Vector3(12.1, 0.0, 21.2), Vector3(12.1, 2.7, 18.0), Vector3(12.1, 2.7, 17.3))
+	_steel_stair(Vector3(12.1, 0.0, 21.25), Vector3(12.1, 2.7, 18.0), Vector3(12.1, 2.7, 17.3))
 	_steel_stair(Vector3(12.1, 2.7, 16.9), Vector3(12.1, lo, 12.0), Vector3(12.1, lo, 11.3))
 	# Courtyard stair from the spawn up to the roof of B7, and the workshop roof.
 	_steel_stair(Vector3(9.0, 0.0, 47.0), Vector3(9.0, lo, 36.5), Vector3(9.0, lo, 35.7))
@@ -1098,6 +1106,10 @@ func _far_mat(kind: int, albedo := Color(0.6, 0.6, 0.6)) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = FAR
 	m.set_shader_parameter("kind", kind)
+	m.set_shader_parameter("snow_line", 445.)
+	m.set_shader_parameter("haze", Color(.69,.615,.545))
+	m.set_shader_parameter("rock", Color(.27,.25,.28))
+	m.set_shader_parameter("haze_density",.00034)
 	m.set_shader_parameter("albedo", albedo)
 	m.set_shader_parameter("grain", load("res://assets/textures/tehran/concrete_color.jpg"))
 	return m
@@ -1141,7 +1153,7 @@ func _mountains() -> void:
 			var rg := ridge.get_noise_2d(p.x, p.z) * 0.5 + 0.5
 			var h := (m * 430.0 + rg * rg * 110.0 * (0.4 + m)) * env + (detail.get_noise_2d(p.x, p.z) * 0.5 + 0.5) * 18.0
 			h += 25.0 * smoothstep(0.0, 0.2, t) - 20.0
-			p.y = h
+			p.y = h*1.65
 			row.append(p)
 		pts.append(row)
 	var st := SurfaceTool.new()
@@ -1192,9 +1204,9 @@ func _milad() -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = "Milad"
 	mi.mesh = g.commit(func(k): return mats[k])
-	# About 235 m to the mast tip, 1.9 km away to the north-west.
+	# About 435 m to the mast tip, 1.6 km away to the north-west.
 	mi.position = Vector3(-1150, -12, -1050)
-	mi.scale = Vector3.ONE * 1.75
+	mi.scale = Vector3.ONE * 3.25
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
@@ -1240,3 +1252,314 @@ func _spawns() -> void:
 		droid_spawns.append([s[0], [s[0], s[1]]])
 	pickups = [["stim", Vector3(5.0, 0.4, 20.0)], ["armor", Vector3(25.0, 9.6 + 0.4, 15.0)], ["ammo", Vector3(40.0, 0.4, 39.0)],
 		["stim", Vector3(57.0, 0.4, 42.0)], ["ammo", Vector3(14.5, 6.4 + 0.4, 6.0)], ["stim", Vector3(52.0, 9.6 + 0.4, 31.0)]]
+
+# Detail batches. Instance colours are linear multipliers of the baked vertex paint.
+var _kit := {}
+var _instances := {}
+var _windows := {}
+var _details := Geo.new()
+var _contact := Geo.new()
+
+func _load_kit() -> void:
+	var finish := ShaderMaterial.new()
+	finish.shader = preload("res://scripts/tehran_finish.gdshader")
+	finish.set_shader_parameter("grain", load("res://assets/textures/tehran/concrete_color.jpg"))
+	finish.set_shader_parameter("pit", load("res://assets/textures/tehran/concrete_normal.jpg"))
+	_mats["trim"] = finish
+	var city := ShaderMaterial.new()
+	city.shader = preload("res://scripts/tehran_city.gdshader")
+	city.set_shader_parameter("brick", load("res://assets/textures/tehran/brick_color.jpg"))
+	city.set_shader_parameter("plaster", load("res://assets/textures/tehran/concrete_color.jpg"))
+	_mats["city"] = city
+	var root := (load("res://assets/models/tehran/props.glb") as PackedScene).instantiate()
+	for part in root.find_children("*", "MeshInstance3D", true, false):
+		var key := String(part.name).get_slice("_", 1)
+		if not _kit.has(key): _kit[key] = []
+		_kit[key].append([part.mesh, String(part.name).get_slice("_", 0)])
+	root.free()
+
+func _instance(mesh: Mesh, xf: Transform3D, mat: Material, tint: Color, distance: float, shadows: bool) -> void:
+	# Split short-range batches into small cells so they can be occluded and range culled.
+	var cell := Vector2i.ZERO
+	if distance > 0.0:
+		var size := 12.0 if distance < 26 else 24.0
+		cell = Vector2i(floor(xf.origin.x/size), floor(xf.origin.z/size))
+	var key := [mesh, mat, cell, distance, shadows]
+	if not _instances.has(key): _instances[key] = []
+	_instances[key].append([xf, tint])
+
+func _flush_instances() -> void:
+	for key in _instances:
+		var items: Array = _instances[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = key[0]
+		mm.instance_count = items.size()
+		for i in items.size():
+			mm.set_instance_transform(i, items[i][0])
+			mm.set_instance_color(i, items[i][1])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = key[1]
+		mi.visibility_range_end = key[3]
+		mi.visibility_range_end_margin = 2
+		if not key[4]: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+	_instances.clear()
+
+const PATINA := Color(.048,.22,.21,.42)
+const IRON := Color(.045,.058,.068,.72)
+const BRASS := Color(.48,.25,.08,.7)
+const SAND := Color(.56,.39,.24,.14)
+const ENAMEL := {
+	"galv":Color(.42,.52,.58,.7), "steel":IRON, "dark":Color(.055,.145,.19,.56),
+	"poly":Color(.69,.76,.78,.35), "white":Color(.76,.72,.65,.46), "iron":IRON,
+	"paint":PATINA, "brass":BRASS, "china":Color(.75,.72,.65,.7), "fabric":Color(.41,.055,.04,.02),
+	"leaf":Color(1,1,1,.1), "bark":Color(.38,.31,.25,.05), "flower":Color(1,1,1,.1), "cloth":Color(1,1,1,.02)
+}
+
+func _item(key: String, p: Vector3, yaw := 0.0, scale_factor := 1.0, tint := Color.WHITE, distance := 0.0, shadows := false) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale_factor), p)
+	for part in _kit[key]:
+		var c: Color = ENAMEL[part[1]] * tint
+		_instance(part[0], xf, _mat("trim"), c, distance, shadows)
+
+func _occlude_prop(p: Vector3, size: Vector3) -> void:
+	_shape(size, p + Vector3.UP * size.y * .5)
+	var r := Rect2(Vector2(p.x-size.x*.5, p.z-size.z*.5), Vector2(size.x,size.z))
+	if p.y < .1: _prop(r)
+	else: blockers.append({"rect":r, "y":p.y})
+
+# A reusable window kit, authored facing +Z at the outside face. Real open lower lights;
+# glazed fans, sandstone archivolt with separate voussoirs and stepped sill.
+func _surround(o: Dictionary) -> Mesh:
+	var w: float = o.u1-o.u0
+	var r := w*.5
+	var h: float = o.sp-o.lo
+	var door: bool = o.lo == 0.0
+	var key := "%s_%.2f_%.2f" % [o.arch,w,h]
+	if _windows.has(key): return _windows[key]
+	var g := Geo.new()
+	var trim := .19 if door else .13
+	g.color = SAND
+	for side in [-1,1]:
+		g.box("trim",Vector3((r+trim*.5)*side,h*.5,.023),Vector3(trim,h,.072))
+		g.box("trim",Vector3((r+trim*.5)*side,h,.055),Vector3(trim+.065,.09,.125))
+		g.color = PATINA
+		g.box("trim",Vector3((r-.027)*side,h*.5,-.105),Vector3(.06,h,.105))
+		g.color = SAND
+	if not door:
+		g.bbox("trim", Vector3(0,-.048,.018),Vector3(w+.45,.11,.35),.019)
+		g.color = IRON
+		g.box("trim",Vector3(0,-.145,.04),Vector3(w+.29,.082,.15))
+		g.color = PATINA
+		g.box("trim",Vector3(0,.032,-.1),Vector3(w,.064,.1))
+		g.box("trim",Vector3(0,h*.5,-.1),Vector3(.064,h,.084))
+		for side in [-1,1]:
+			g.box("trim",Vector3(side*r*.5,h*.5,-.118),Vector3(.023,h,.042))
+		g.box("trim",Vector3(0,h*.61,-.107),Vector3(w,.037,.053))
+		if h < .95:
+			g.color = IRON
+			for i in 9:
+				g.box("trim",Vector3((i-4)*w/9,h*.48,.067),Vector3(.02,h*.96,.023))
+			g.box("trim",Vector3(0,h*.49,.067),Vector3(w+.18,.036,.031))
+	g.color = PATINA
+	g.box("trim",Vector3(0,h,-.105),Vector3(w,.075,.112))
+	var peak: float = _op_apex(o) - o.sp
+	if peak > .04:
+		var apex := Vector3(0,h,-.15)
+		var count := 14 if peak > .24 else 8
+		for i in count:
+			var x0 := -r*cos(PI*i/count)
+			var x1 := -r*cos(PI*(i+1)/count)
+			var p0 := Vector3(x0, _op_top(o,clampf(x0+o.u0+r,o.u0,o.u1))-o.lo,.071)
+			var p1 := Vector3(x1, _op_top(o,clampf(x1+o.u0+r,o.u0,o.u1))-o.lo,.071)
+			var q0 := p0 + Vector3(x0/r,(p0.y-h)/peak,0)*trim
+			var q1 := p1 + Vector3(x1/r,(p1.y-h)/peak,0)*trim
+			g.color = SAND * rng.randf_range(.62,1.18)
+			g.quad("trim",p0,p1,q1,q0,Vector3.BACK)
+			var normal := Vector3(p1.y-p0.y,x0-x1,0).normalized()
+			g.quad("trim",p0,p1,p1+Vector3.FORWARD*.09,p0+Vector3.FORWARD*.09,normal)
+			g.quad("trim",q0,q1,q1+Vector3.FORWARD*.09,q0+Vector3.FORWARD*.09,-normal)
+			g.color = IRON
+			var a := p0+Vector3.FORWARD*.221
+			var b := p1+Vector3.FORWARD*.221
+			g.color = Color(.022,.095,.122,.28) if i%3 else Color(.18,.062,.017,.35)
+			g.tri("trim",a,b,apex,Vector3.BACK)
+			g.color = BRASS
+			if i%2:
+				var v := a-apex
+				var crossbar := Vector3(v.y,-v.x,0).normalized()*.011
+				var hub := apex+Vector3.BACK*.026
+				g.quad("trim",hub-crossbar,hub+crossbar,hub+v+crossbar,hub+v-crossbar,Vector3.BACK)
+			g.color = PATINA
+			g.cyl("trim",a,b,.033,5,false)
+	else:
+		g.color = SAND
+		g.box("trim",Vector3(0,h+.09,0),Vector3(w+.42,.18,.19))
+	_windows[key] = g.commit(_mat)
+	return _windows[key]
+
+func _facade(sw: Dictionary, ops: Array, H: float, n: int, visible_side: bool) -> void:
+	var face := Vector3(sw.out.x,0,sw.out.y)
+	var along := Vector3(absf(face.z),0,absf(face.x))
+	var ori := Basis(Vector3.UP.cross(face),Vector3.UP,face)
+	var p := Vector3(sw.a.x,0,sw.a.y)+face*T*.5
+	var l: float = sw.a.distance_to(sw.b)
+	var tone := Color.WHITE
+	if rng.randf() < .38: tone = Color(.64,.81,.88)
+	for o in ops:
+		var center: Vector3 = p+along*((o.u0+o.u1)*.5)+Vector3.UP*o.lo
+		_instance(_surround(o),Transform3D(ori,center),_mat("trim"),tone,44,false)
+		if o.lo == 0:
+			for dir in [-1,1]:
+				var hinge: Vector3 = center+ori.x*(o.u1-o.u0)*.5*dir+face*.102
+				_item("door",hinge,ori.get_euler().y+(PI if dir<0 else 0.)-dir*.045,1.,tone,37)
+		if o.lo > .5 and rng.randf() < .24:
+			# Half-open painted plank shutter, straps and battens.
+			var xf := Transform3D(ori,center+ori.x*((o.u1-o.u0)*.5+.062)+face*.127)
+			for j in 6:
+				_details.color = Color(.049,.13,.128,.12)*rng.randf_range(.6,1.35)
+				_details.obox("trim",xf.translated_local(Vector3(.042+j*.084,.5,0)),Vector3(.081,1.,.046))
+			_details.color = IRON
+			for y in [.14,.85]:
+				_details.obox("trim",xf.translated_local(Vector3(.244,y,.031)),Vector3(.55,.039,.016))
+	if not visible_side: return
+	var mid := p + along*l*.5
+	for k in n:
+		var y := H-STOREY*k
+		_details.color = Color(.29,.2,.132,.12)
+		_details.obox("trim",Transform3D(ori,mid+Vector3.UP*(y-.089)),Vector3(l,.151,.16))
+		_details.color = SAND
+		_details.obox("trim",Transform3D(ori,mid+Vector3.UP*(y+.014)),Vector3(l+.12,.072,.26))
+		if k==0:
+			_details.color = PATINA
+			_details.obox("trim",Transform3D(ori,mid+Vector3.UP*(y+.09)),Vector3(l,.084,.11))
+			for j in int(l/.34):
+				_details.color = SAND*rng.randf_range(.61,1.1)
+				_details.obox("trim",Transform3D(ori,p+along*(j*.34+.18)+Vector3.UP*(y-.17)),Vector3(.185,.145,.22))
+	# Downpipe offset around the parapet, coupling bands and a parallel conduit.
+	var pipe := p+along*.31+face*.145
+	_details.color = Color(.165,.165,.14,.6)
+	_details.cyl("trim",pipe+Vector3.UP*.16,pipe+Vector3.UP*(H+.28),.064,9)
+	_details.cyl("trim",pipe+Vector3.UP*(H+.28),pipe+Vector3.UP*(H+.45)-face*.18,.066,9)
+	_details.color = IRON
+	for j in int(H/1.4)+1:
+		var c := pipe+Vector3.UP*(j*1.4+.17)
+		_details.cyl("trim",c,c+Vector3.UP*.061,.083,8)
+	_details.cyl("trim",pipe+along*.17,pipe+along*.17+Vector3.UP*(H+.48),.021,6)
+	_wire(p+Vector3.UP*(H-.24)+face*.14,p+along*l+Vector3.UP*(H-.26)+face*.14,.35)
+
+func _wire(a: Vector3,b: Vector3,sag: float) -> void:
+	var before := a
+	_details.color = Color(.021,.018,.014,.18)
+	for i in range(1,13):
+		var f := i/12.
+		var v := a.lerp(b,f)+Vector3.DOWN*4*f*(1-f)*sag
+		_details.cyl("trim",before,v,.014,4,false)
+		before = v
+
+# The roof plant doubles as cover; keep clean strips through all the link landings.
+func _roof_plant() -> void:
+	var equipment := [
+		["cooler",6,5], ["tank",3,8], ["dish",8.9,2],
+		["tanks",17.4,2.3], ["cooler",15.8,5.1], ["dish",11,10],
+		["cooler",26.9,13.4], ["cooler",25.7,13.5], ["tank",21.5,18.3], ["dish",28.6,20.6],
+		["tanks",36,12.3], ["cooler",40.9,14.6], ["tank",34.7,19.6], ["dish",41.9,11.1],
+		["cooler",45.5,5.1], ["tank",48,3.6], ["dish",51,10.8],
+		["tanks",56,3.7], ["cooler",61,8], ["cooler",61,9.9], ["tank",55.4,16.2], ["dish",59.1,20.8],
+		["cooler",4.4,30], ["tank",6.65,34.8], ["dish",1.3,27.1],
+		["cooler",13.6,33.5], ["tanks",14.2,27.6], ["dish",18.7,26.4],
+		["tanks",25.6,31.6], ["tank",28.4,36.9], ["cooler",22,28.6], ["dish",21.5,36],
+		["cooler",40.3,30.2], ["cooler",39.1,30.2], ["tanks",44.2,27.3], ["tank",37.4,35.3], ["dish",45.8,35.9],
+		["cooler",53,29.5], ["tank",59,31.1], ["dish",55,35.4], ["tanks",61.9,34.8],
+		["tank",34.8,46.5], ["cooler",42,44], ["dish",47.6,47]]
+	for row in equipment:
+		var pt := Vector2(row[1],row[2])
+		var h := 0.
+		for bd in BUILDINGS:
+			if bd.r.has_point(pt): h = bd.H
+		var p := Vector3(pt.x,h,pt.y)
+		var key: String = row[0]
+		var size: Vector3 = {"tanks":Vector3(1.64,1.05,.81),"cooler":Vector3(.97,1.22,.96),"tank":Vector3(1.01,1.37,1.01),"dish":Vector3(.36,1.3,.35)}[key]
+		var tint := Color.WHITE
+		if key == "cooler":
+			tint = [Color(.38,.79,1),Color(.6,.94,.9),Color(.94,.74,.59)][rng.randi_range(0,2)]
+			_occlude_prop(p+Vector3.FORWARD*.79,Vector3(.44,.91,.69))
+		if key == "tank" and rng.randf() < .48: tint = Color(.079,.32,.54)
+		_item(key,p,rng.randf_range(-.45,.18) if key=="dish" else 0.,1.,tint,0.,key!="dish")
+		_occlude_prop(p,size)
+		if key == "tank":
+			_details.color = Color(.14,.18,.19,.54)
+			_details.cyl("trim",p+Vector3(0,.09,.71),p+Vector3(0,.09,1.03),.031)
+			_details.cyl("trim",p+Vector3(0,0,1.03),p+Vector3(0,.1,1.03),.032)
+	for bd in BUILDINGS:
+		if not bd.enter: continue
+		var f: Dictionary = bd.frame
+		var h: float = bd.H+BOX_H+.2
+		_item("antenna",_cp(f,1.12,h,2.),rng.randf_range(-1.2,1.4),rng.randf_range(.75,1.38))
+		for j in rng.randi_range(1,3):
+			_item("flueb" if j==0 else "flue",_cp(f,.16+.46*j,h,.43),rng.randf_range(-PI,PI),rng.randf_range(.82,1.28))
+		if rng.randf() < .7: _item("dish",_cp(f,1.64,h,3.82),-.48,1.28)
+		var normal: Vector3 = f.U
+		var orient := Basis(Vector3.UP.cross(normal),Vector3.UP,normal)
+		var door := _cp(f, CORE_W+TC,bd.H, .675)
+		_details.color = PATINA
+		for i in [-1,1]:
+			_details.box("trim",door+f.W*.61*i+Vector3.UP*1.06,Vector3(.093,2.13,.093))
+		_details.obox("trim",Transform3D(orient,door+Vector3.UP*2.18),Vector3(1.4,.11,.15))
+		_details.color = IRON
+		_details.obox("trim",Transform3D(orient,door+Vector3.UP*2.36+normal*.31),Vector3(1.64,.061,.73))
+		# Bolt-on exterior maintenance ladder on the closed end of the stair box.
+		var foot := _cp(f,1.,bd.H,CORE_D+TC+.17)
+		_details.color = Color(.15,.113,.071,.75)
+		for x in [-.3,.3]:
+			var bottom: Vector3 = foot+f.U*x
+			_details.cyl("trim",bottom,bottom+Vector3.UP*3.35,.026)
+			_details.cyl("trim",bottom+Vector3.UP*3.35,bottom+Vector3.UP*3.35-f.W*.32,.027)
+		for j in 9:
+			var a := foot+Vector3.UP*(.29+j*.315)
+			_details.cyl("trim",a-f.U*.3,a+f.U*.3,.021,6,false)
+	# Street cable looms and spans between service poles.
+	for x in [6,14,22,29,36,45,56,61]:
+		for j in 3:
+			_wire(Vector3(x+j*.16,4.9+j*.13,22 if x>19 else 21.9),Vector3(x+1.8+j*.12,5.35,25.5),.58+.14*j)
+	for z in [10.,18.,28.,35.]:
+		for i in 3: _wire(Vector3(30,5.3+i*.09,z),Vector3(33,4.8,z+.45+i*.16),.44+i*.09)
+	for z in [22.18,25.3]:
+		for x in [3.,13.,26.,38.,51.,62.]:
+			_details.color = IRON
+			_details.cyl("trim",Vector3(x,0,z),Vector3(x,5.6,z),.068,9)
+			_details.box("trim",Vector3(x,5.3,z),Vector3(.096,.096,.68))
+		for x in [3.,13.,26.,38.,51.]:
+			var x2: float = {3.:13.,13.:26.,26.:38.,38.:51.,51.:62.}[x]
+			for i in 3:
+				_wire(Vector3(x,5.39,z+i*.12),Vector3(x2,5.39,z+i*.12),rng.randf_range(.35,.95))
+
+func _city() -> void:
+	# Instanced perimeter blocks, farther apartments and towers in the smog.
+	var city_mesh := Geo.new()
+	city_mesh.box("city",Vector3(0,.5,0),Vector3.ONE,55)
+	city_mesh.box("city",Vector3(0,1.,0),Vector3(1.035,.025,1.035))
+	city_mesh.color = Color(.74,.72,.69,.25)
+	city_mesh.box("city",Vector3(.23,1.055,-.22),Vector3(.29,.132,.31))
+	var mesh := city_mesh.commit(_mat)
+	for x in range(-17,23):
+		for z in range(-17,21):
+			if x>=0 and x<6 and z>=0 and z<4: continue
+			var p := Vector3(x*11.+5,0,z*12.+6)
+			var dist := p.distance_to(Vector3(32,0,24))
+			var high := dist>113 and rng.randf()<.07
+			var height := 3.15*rng.randi_range(2,4) if not high else 3.15*rng.randi_range(5,9)
+			if dist<49: height = rng.randi_range(2,3)*3.15
+			if dist>60: p.y += .029*(dist-60.)
+			if x<0 and z<0 and absf(float(x)/z-1.)<.4: height = 6.3
+			var sz := Vector3(rng.randf_range(7.1,10.8),height,rng.randf_range(9.2,11.6))
+			var color := Color(.94,.83,.74)*rng.randf_range(.55,1.)
+			color.a = 1
+			var rot := Basis(Vector3.UP,rng.randf_range(-.1,.1)) if dist>52 else Basis.IDENTITY
+			_instance(mesh,Transform3D(rot*Basis.IDENTITY.scaled(sz),p),_mat("city"),color,0,false)
+			if dist<71:
+				_item("antenna",p+Vector3(2.7,height*1.12,-2.5),rng.randf_range(0,PI))
+				_item("tank",p+Vector3(-2.3,height*1.01,1.5))
