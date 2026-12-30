@@ -10,8 +10,11 @@ const BANNER := Color(0.42, 0.04, 0.05)
 
 const WATER := """
 shader_type spatial;
-render_mode blend_mix, specular_schlick_ggx;
+render_mode blend_mix, specular_schlick_ggx, depth_draw_never;
+uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
 uniform float rings = 0.4;
+uniform float flood = 0.0;  // 1: wading water that reads the floor under it; 0: a thin film
+uniform vec2 size = vec2(34.0);
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -30,8 +33,28 @@ void fragment() {
 		float r = length(d);
 		slope += normalize(d + 0.0001) * sin((r - phase * 0.5) * 55.0) * smoothstep(0.08, 0.0, abs(r - phase * 0.5)) * (1.0 - phase) * rings * 0.7;
 	}
-	ALBEDO = vec3(0.012, 0.03, 0.04);
-	ALPHA = 0.66;
+	float alpha = 0.66;
+	vec3 col = vec3(0.012, 0.03, 0.04);
+	if (flood > 0.5) {
+		// The floor (or a stone) under this point: how deep the water is and how far we look through it.
+		float z = textureLod(depth_tex, SCREEN_UV, 0.0).r;
+		vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, z, 1.0);
+		vec3 under = (INV_VIEW_MATRIX * vec4(v.xyz / v.w, 1.0)).xyz;
+		float depth = wpos.y - under.y;
+		float through = length(wpos - under);
+		float foam = smoothstep(0.045, 0.0, depth) * (0.55 + 0.45 * noise(p * 9.0 + TIME * 0.6));
+		foam += smoothstep(0.12, 0.03, depth) * smoothstep(0.55, 0.8, noise(p * 6.0 - TIME * 0.5)) * 0.5;
+		col = mix(vec3(0.03, 0.05, 0.05), vec3(0.008, 0.022, 0.03), smoothstep(0.1, 1.2, through));
+		alpha = clamp(0.18 + through * 0.55, 0.18, 0.9);
+		col = mix(col, vec3(0.62, 0.68, 0.7), clamp(foam, 0.0, 1.0) * 0.8);
+		alpha = max(alpha, clamp(foam, 0.0, 1.0) * 0.85);
+		slope *= 1.0 - clamp(foam, 0.0, 1.0);
+		// Ragged shallow edge instead of a straight line.
+		vec2 e = min(UV, 1.0 - UV) * size;
+		alpha *= smoothstep(0.0, 1.4, min(e.x, e.y) + (noise(p * 1.3) - 0.5) * 1.2);
+	}
+	ALBEDO = col;
+	ALPHA = alpha;
 	ROUGHNESS = 0.03;
 	METALLIC = 0.55;
 	NORMAL_MAP = vec3(slope * 0.5 + 0.5, 1.0);
@@ -100,6 +123,8 @@ void fragment() {
 """
 
 const Stonework := preload("res://scripts/stonework.gd")
+const WADE_SIZE := Vector2(16.8, 22.6)
+const WADE_CENTRE := Vector3(16.0, 0.24, 15.8)
 const RuinShapes := preload("res://scripts/ruin_shapes.gd")
 const RUIN_TINT := Color(0.6, 0.56, 0.5)  # dark, mossy, warm grey
 
@@ -325,22 +350,63 @@ func _floor_and_water() -> void:
 	_collide(Vector3(34, 0.2, 34), Vector3(16, -0.1, 16), false)
 	var m := ShaderMaterial.new()
 	m.shader = Style.shader(WATER)
-	# Deep water in the pool, and a thin film over the whole court that fills joints and dips.
-	for w in [[Vector2(15.0, 21.0), Vector3(16, 0.045, 15.5), 0.4], [Vector2(34.0, 34.0), Vector3(16, 0.014, 16), 0.25]]:
+	# Wading water over the middle of the court (shin deep, deeper in the old pool), and a thin film
+	# over the rest that fills joints and dips. [size, centre, rain rings, flood]
+	for w in [[WADE_SIZE, WADE_CENTRE, 0.4, 1.0], [Vector2(34.0, 34.0), Vector3(16, 0.014, 16), 0.25, 0.0]]:
 		var water := MeshInstance3D.new()
 		var plane := PlaneMesh.new()
 		plane.size = w[0]
 		water.mesh = plane
 		var wm: ShaderMaterial = m.duplicate()
 		wm.set_shader_parameter("rings", w[2])
+		wm.set_shader_parameter("flood", w[3])
+		wm.set_shader_parameter("size", w[0])
 		water.material_override = wm
 		water.position = w[1]
 		water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(water)
+	# Stones and rubble breaking the surface; the two bigger heaps are cover.
+	_piece("rubble_1", Vector3(10.8, 0.0, 16.2), 40.0)
+	_collide(Vector3(1.5, 0.6, 1.2), Vector3(10.8, 0.3, 16.2))
+	_piece("rubble_0", Vector3(19.6, -0.1, 22.6), 0.0)
+	_collide(Vector3(2.0, 0.7, 1.6), Vector3(19.6, 0.35, 22.6))
+	for b in [[13.2, 7.4, 20.0], [18.9, 10.6, 70.0], [15.2, 24.4, 130.0], [12.4, 13.2, 200.0], [21.0, 15.0, 250.0], [17.2, 6.4, 310.0], [9.4, 20.0, 15.0], [22.9, 11.2, 95.0], [14.8, 18.6, 160.0]]:
+		stonework.put(self, "ruins", "ruin_block_%d" % (int(b[2]) % 6), Transform3D(Basis(Vector3.UP, deg_to_rad(b[2])), Vector3(b[0], -0.04, b[1])), RUIN_TINT)
+	for r in [[16.6, 12.6], [11.6, 23.8], [21.6, 7.8], [14.0, 16.0]]:
+		_piece("rubble_3", Vector3(r[0], -0.06, r[1]), r[0] * 40.0)
+	_splashes()
 	# Broken kerb round the pool, with gaps to wade through.
 	for z in [7.0, 12.0, 17.0, 22.0]:
 		for x in [8.35, 23.65]:
 			_piece("kerb_%d" % (int(z + x) % 2), Vector3(x, 0.0, z), 0.0 if x < 16 else 180.0)
+
+## Splashes at the feet of anyone wading through the flooded middle of the court.
+var _splash: Dictionary = {}
+
+func _splashes() -> void:
+	set_process(true)
+
+func _in_water(p: Vector3) -> bool:
+	return absf(p.x - WADE_CENTRE.x) < WADE_SIZE.x * 0.5 - 0.6 and absf(p.z - WADE_CENTRE.z) < WADE_SIZE.y * 0.5 - 0.6
+
+func _process(_delta: float) -> void:
+	var game := get_parent()
+	if game == null or not ("player" in game) or game.player == null:
+		return
+	var bodies: Array = [game.player] + game.droids
+	for body in bodies:
+		if not is_instance_valid(body):
+			continue
+		if not _splash.has(body):
+			var p := _spray(Vector3.ZERO, Vector3(0.18, 0.02, 0.18), 22, 0.035, Color(0.78, 0.86, 0.92, 0.5), 1.6, 0.45, -6.0)
+			p.preprocess = 0.0
+			p.emitting = false
+			_splash[body] = p
+		var sp: CPUParticles3D = _splash[body]
+		var v: Vector3 = body.velocity
+		var moving := Vector2(v.x, v.z).length() > 0.6
+		sp.global_position = Vector3(body.global_position.x, WADE_CENTRE.y, body.global_position.z)
+		sp.emitting = moving and _in_water(body.global_position) and body.visible
 
 ## Castle walls round the whole court, with towers, cliffs behind and water pouring over.
 func _cliffs() -> void:
