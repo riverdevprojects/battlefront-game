@@ -11,6 +11,7 @@ extends Node3D
 ## x = 0, y = SIGHT[i], so aiming (rig at (0, -SIGHT, z)) centres them on screen.
 
 const MK := preload("res://scripts/meshkit.gd")
+const Kit := preload("res://scripts/player_kit.gd")
 
 var models: Array[Node3D] = []
 var mags: Array[Node3D] = []
@@ -41,16 +42,8 @@ const BLOWBACK := [0.028, 0.03, 0.0, 0.032]
 const RACK := [0.065, 0.085, 0.075, 0.036]
 ## Where each forearm heads (from the wrist) toward an elbow that stays off screen.
 const ELBOW_R := [Vector3(0.08, -0.09, 0.3), Vector3(0.08, -0.09, 0.3), Vector3(0.08, -0.09, 0.3), Vector3(0.1, -0.12, 0.28)]
-const ELBOW_L := [Vector3(-0.15, -0.14, 0.28), Vector3(-0.15, -0.14, 0.28), Vector3(-0.15, -0.14, 0.3), Vector3(-0.17, -0.14, 0.25)]
-## Fingers (right hand, index first): knuckle x, knuckle z, segment lengths, width, splay.
-const FINGERS := [
-	[-0.027, -0.09, [0.042, 0.025, 0.02], 0.0175, 0.06],
-	[-0.009, -0.093, [0.046, 0.028, 0.021], 0.018, 0.0],
-	[0.009, -0.091, [0.043, 0.027, 0.02], 0.017, -0.045],
-	[0.026, -0.084, [0.034, 0.021, 0.018], 0.015, -0.1],
-]
+const ELBOW_L := [Vector3(-0.13, -0.17, 0.26), Vector3(-0.13, -0.17, 0.26), Vector3(-0.13, -0.17, 0.28), Vector3(-0.17, -0.14, 0.25)]
 const CURL_MAX := [1.45, 1.6, 1.2]
-const THUMB := [[0.042, 0.023], [0.032, 0.021], [0.026, 0.019]]
 const THUMB_MAX := [0.35, 0.65, 0.75]
 const L_CURL := [0.62, 0.55, 0.5, 0.8]
 
@@ -71,8 +64,7 @@ var _r_bolt := Transform3D.IDENTITY
 
 # Hands: index 0 right, 1 left.
 var _hands: Array[Node3D] = []
-var _fingers: Array = []
-var _thumbs: Array = []
+var _skeletons: Array = []
 var _arms: Array[Node3D] = []
 
 # Animation state.
@@ -104,7 +96,7 @@ func _ready() -> void:
 		models.append(m)
 	for side in 2:
 		_make_hand(side == 1)
-		_arms.append(_mi(rig, _arm_mesh(side == 1)))
+		_arms.append(_mi(rig, Kit.arm_mesh(side == 1)))
 	_mag_xf = _mag_rest[current]
 
 # --- public API --------------------------------------------------------------------------
@@ -212,7 +204,7 @@ func _process(delta: float) -> void:
 
 	var i := current
 	var long := i < 3
-	var hip := Vector3(0.17, -0.17, -0.3) if long else Vector3(0.14, -0.15, -0.38)
+	var hip := Vector3(0.155, -0.15, -0.29) if long else Vector3(0.14, -0.15, -0.38)
 	var aim := Vector3(0, -SIGHT[i], -0.22 if long else -0.4)
 	var pos := hip.lerp(aim, ads)
 	var steady := 1.0 - ads * 0.85
@@ -221,6 +213,8 @@ func _process(delta: float) -> void:
 	pos += Vector3(sin(bt) * 0.008, (cos(bt * 2.0) - 1.0) * 0.0045, 0) * bob
 	pos += Vector3(-_sway.x * 0.00022, _sway.y * 0.00022, 0) * steady
 	var rot := Vector3(0, _sway.x * 0.0009 * steady, _sway.x * 0.0012 * steady + sin(bt) * 0.012 * bob)
+	# Carried slightly across the body, so the gun's flank shows until you aim.
+	rot += Vector3(0.015, 0.11, 0.05) * (1.0 - ads)
 	pos.z += _rec.x * (1.0 - ads * 0.4)
 	pos.y += _rec.y * 0.1 * (1.0 - ads * 0.5)
 	rot.x += _rec.y * (1.0 - ads * 0.6)
@@ -402,20 +396,15 @@ func _apply_parts() -> void:
 ## Pose one hand: transform in rig space, finger curl (0 open .. 1 fist), index and thumb.
 func _place_hand(h: int, xf: Transform3D, curl: float, index: float, thumb: float) -> void:
 	_hands[h].transform = xf
-	var fingers: Array = _fingers[h]
+	var sk: Kit.Hand = _skeletons[h]
 	for f in 4:
 		var c := index if f == 0 else minf(curl * (1.0 + 0.04 * f), 1.05)
-		var splay: float = FINGERS[f][4]
-		var segs: Array = fingers[f]
 		for k in 3:
-			var n: Node3D = segs[k]
 			var cm: float = CURL_MAX[k]
-			n.rotation = Vector3(-c * cm, splay * (1.0 - c * 0.6) if k == 0 else 0.0, 0)
-	var th: Array = _thumbs[h]
+			sk.bend_finger(f, k, c * cm, c)
 	for k in 3:
-		var n: Node3D = th[k]
 		var tm: float = THUMB_MAX[k]
-		n.rotation = Vector3(-thumb * tm, 0, 0)
+		sk.bend_thumb(k, thumb * tm)
 	# Forearm: from the wrist toward an off-screen elbow, rolled with the back of the hand.
 	var off: Vector3 = ELBOW_R[current] if h == 0 else ELBOW_L[current]
 	var z := off.normalized()
@@ -473,7 +462,7 @@ func _build(i: int) -> Node3D:
 			d = Vector3(0, -cos(0.3), sin(0.3))
 			var top := Vector3(0, -0.07, 0.045) - d * 0.05
 			_r_rest.append(_grip(false, d, Vector3.RIGHT, top + d * 0.036))
-			_l_rest.append(_grip(true, Vector3(0.7, 0, 1), Vector3(-0.35, -1, 0), Vector3(0, 0.032, -0.33), 0.042))
+			_l_rest.append(_grip(true, Vector3(0.6, 0, 1), Vector3(-0.55, -0.85, 0), Vector3(0, 0.028, -0.285), 0.045, 0.07))
 			_l_mag.append(_grip(true, Vector3.DOWN, Vector3(-1, 0, 0.3), Vector3(0, -0.07, -0.005), 0.03, 0.07))
 			_l_handle.append(_grip(true, Vector3.LEFT, Vector3(0, 0.45, -0.89), Vector3(-0.012, 0.0, 0.02), 0.02, 0.08))
 		1:
@@ -530,45 +519,7 @@ func _make_hand(left: bool) -> void:
 	if left:
 		holder.scale = Vector3(-1, 1, 1)
 	root.add_child(holder)
-	_mi(holder, _palm_mesh())
-	var fingers: Array = []
-	for f in 4:
-		var spec: Array = FINGERS[f]
-		var lens: Array = spec[2]
-		var w: float = spec[3]
-		var parent: Node3D = holder
-		var at := Vector3(spec[0], -0.002, spec[1])
-		var segs: Array = []
-		for k in 3:
-			var l: float = lens[k]
-			var seg := _mi(parent, _seg_mesh(l, w * (1.0 - 0.07 * k), k == 0, k == 2), at)
-			segs.append(seg)
-			parent = seg
-			at = Vector3(0, 0, -l)
-		fingers.append(segs)
-	_fingers.append(fingers)
-	# Thumb: a base frame whose -Z runs along the thumb and whose -Y is the way it flexes.
-	var base := Node3D.new()
-	base.position = Vector3(-0.03, -0.012, -0.028)
-	var dir := Vector3(-0.45, -0.3, -0.84).normalized()
-	var flex := Vector3(0.8, -0.55, -0.1)
-	flex = (flex - dir * flex.dot(dir)).normalized()
-	var bz := -dir
-	var by := -flex
-	base.basis = Basis(by.cross(bz), by, bz)
-	holder.add_child(base)
-	var thumb: Array = []
-	var tparent: Node3D = base
-	var tat := Vector3.ZERO
-	for k in 3:
-		var spec: Array = THUMB[k]
-		var l: float = spec[0]
-		var w: float = spec[1]
-		var seg := _mi(tparent, _seg_mesh(l, w, k == 0, k == 2), tat)
-		thumb.append(seg)
-		tparent = seg
-		tat = Vector3(0, 0, -l)
-	_thumbs.append(thumb)
+	_skeletons.append(Kit.make_hand(holder))
 	_hands.append(root)
 
 # --- meshes ------------------------------------------------------------------------------
@@ -591,7 +542,9 @@ static func _m(kind: String, i := 0) -> StandardMaterial3D:
 		"screen": return MK.mat(Color(0.2, 0.85, 1.0), 0.3, 0.0, 0.8)
 	return MK.mat(Color.MAGENTA)
 
-func _gun_mesh(i: int, part: String) -> ArrayMesh:
+func _gun_mesh(i: int, part: String) -> Mesh:
+	if i == 0 and part != "flash":
+		return Kit.gun_part(part)
 	var key := "vm/gun%d/%s" % [i, part]
 	var m := MK.cached(key)
 	if m == null:
@@ -603,74 +556,6 @@ func _gun_mesh(i: int, part: String) -> ArrayMesh:
 			_: _pistol(b, part)
 		m = MK.store(key, b.build())
 	return m
-
-func _seg_mesh(length: float, w: float, pad: bool, tip: bool) -> ArrayMesh:
-	var key := "vm/seg/%.4f/%.4f/%s/%s" % [length, w, pad, tip]
-	var m := MK.cached(key)
-	if m != null:
-		return m
-	var b := MK.new()
-	var glove := _m("glove")
-	var h := w * 0.9
-	if tip:
-		b.block(glove, Vector3(0, 0, -length * 0.5), Vector3(w, h, length + w * 0.3), Vector3.ZERO, w * 0.4, 2, Vector2(0.78, 0.75), Vector2.ONE)
-	else:
-		b.block(glove, Vector3(0, 0, -length * 0.5), Vector3(w, h, length + w * 0.3), Vector3.ZERO, w * 0.35)
-	b.sphere(glove, Vector3.ZERO, Vector3(w * 0.5, h * 0.5, w * 0.5), Vector3.ZERO, 10, 6)
-	if pad:
-		b.block(_m("pad"), Vector3(0, h * 0.5, -length * 0.45), Vector3(w * 0.85, 0.004, length * 0.5), Vector3.ZERO, 0.0015)
-	return MK.store(key, b.build())
-
-func _palm_mesh() -> ArrayMesh:
-	var m := MK.cached("vm/palm")
-	if m != null:
-		return m
-	var b := MK.new()
-	var glove := _m("glove")
-	var pad := _m("pad")
-	b.block(glove, Vector3(0, 0, -0.048), Vector3(0.08, 0.026, 0.09), Vector3.ZERO, 0.01, 2, Vector2.ONE, Vector2(0.8, 0.92))
-	b.sphere(glove, Vector3(-0.024, -0.009, -0.032), Vector3(0.019, 0.012, 0.03))
-	b.sphere(glove, Vector3(0.026, -0.008, -0.045), Vector3(0.013, 0.01, 0.032))
-	b.block(pad, Vector3(0, 0.0145, -0.082), Vector3(0.074, 0.008, 0.024), Vector3.ZERO, 0.003)
-	b.block(pad, Vector3(0, 0.0135, -0.048), Vector3(0.056, 0.005, 0.036), Vector3.ZERO, 0.002)
-	b.block(glove, Vector3(0, 0.0, -0.004), Vector3(0.07, 0.03, 0.02), Vector3.ZERO, 0.008)
-	b.block(pad, Vector3(0, 0.0, 0.004), Vector3(0.074, 0.034, 0.012), Vector3.ZERO, 0.004)
-	return MK.store("vm/palm", b.build())
-
-## Gloved wrist and sleeve running from the wrist (origin) toward the elbow (+Z), +Y on the
-## back-of-hand side. The left one carries a small wrist computer.
-func _arm_mesh(left: bool) -> ArrayMesh:
-	var key := "vm/arm/%s" % left
-	var m := MK.cached(key)
-	if m != null:
-		return m
-	var b := MK.new()
-	var glove := _m("glove")
-	var pad := _m("pad")
-	var sleeve := _m("sleeve")
-	var oval := Transform3D(Basis.from_scale(Vector3(1.0, 0.8, 1.0)), Vector3.ZERO)
-	b.base = oval
-	b.cyl(glove, Vector3(0, 0, 0.025), 0.033, 0.06, Vector3.ZERO, 2, 14, 0.036)
-	b.tube(pad, Vector3(0, 0, 0.035), 0.037, 0.03, 0.014, Vector3.ZERO, 2, 14)
-	b.cyl(sleeve, Vector3(0, 0, 0.29), 0.04, 0.48, Vector3.ZERO, 2, 16, 0.056)
-	b.tube(sleeve, Vector3(0, 0, 0.055), 0.044, 0.036, 0.02, Vector3.ZERO, 2, 16)
-	# A few loose folds in the fabric.
-	for k in 3:
-		var z := 0.14 + k * 0.095
-		var r := 0.04 + 0.016 * (z - 0.05) / 0.48 + 0.0035
-		b.cyl(sleeve, Vector3(0.002 * (k - 1), 0.0, z), r, 0.014, Vector3(0.12 * (k % 2) - 0.06, 0.05 * (k - 1), 0), 2, 16, r * 0.97)
-	if left:
-		b.tube(pad, Vector3(0, 0, 0.078), 0.0435, 0.039, 0.01, Vector3.ZERO, 2, 14)
-		b.tube(pad, Vector3(0, 0, 0.112), 0.0445, 0.04, 0.01, Vector3.ZERO, 2, 14)
-		b.base = Transform3D.IDENTITY
-		# Worn on the inside of the wrist, so it faces up while the hand cradles the handguard.
-		b.block(_m("dark"), Vector3(0, -0.038, 0.095), Vector3(0.044, 0.012, 0.052), Vector3.ZERO, 0.004)
-		b.block(_m("screen"), Vector3(0, -0.0445, 0.095), Vector3(0.034, 0.002, 0.038))
-		b.block(pad, Vector3(0.024, -0.036, 0.095), Vector3(0.006, 0.006, 0.01), Vector3.ZERO, 0.001)
-	else:
-		b.base = Transform3D.IDENTITY
-		b.block(pad, Vector3(0, 0.0375, 0.24), Vector3(0.032, 0.004, 0.042), Vector3.ZERO, 0.0012)
-	return MK.store(key, b.build())
 
 func _flash_mat() -> StandardMaterial3D:
 	return MK.glow_mat(Color(1.0, 0.72, 0.36, 0.85))

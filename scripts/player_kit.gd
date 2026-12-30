@@ -1,0 +1,164 @@
+extends RefCounted
+## The modelled parts of the first-person player (built by tools/playergen.py): the carbine,
+## the skinned gloved hand and the two sleeves, with their materials.
+
+const CARBINE := preload("res://assets/models/player/carbine.glb")
+const HAND := preload("res://assets/models/player/hand.glb")
+const ARM_R := preload("res://assets/models/player/arm_r.glb")
+const ARM_L := preload("res://assets/models/player/arm_l.glb")
+const DIR := "res://assets/textures/player/"
+
+static var _mats := {}
+static var _meshes := {}
+
+## One skinned hand in the game's hand space: wrist at the origin, fingers toward -Z, back of
+## the hand +Y. Curling turns a joint toward the palm about an axis given in that space.
+class Hand extends RefCounted:
+	var skel: Skeleton3D
+	var rest := {}    # bone -> rest rotation relative to its parent
+	var flex := {}    # bone -> flex axis in the bone's own frame
+	var side := {}    # first finger joints -> splay axis
+	var yaw := {}     # first finger joints -> angle that brings the finger parallel
+
+	func setup(s: Skeleton3D) -> void:
+		skel = s
+		for f in 4:
+			for k in 3:
+				_add("f%d_%d" % [f, k], Vector3.RIGHT)
+			var b := skel.find_bone("f%d_0" % f)
+			var a := skel.get_bone_global_rest(b).origin
+			var c := skel.get_bone_global_rest(skel.find_bone("f%d_2" % f)).origin
+			side[b] = skel.get_bone_global_rest(b).basis.inverse() * Vector3.UP
+			yaw[b] = atan2(c.x - a.x, -(c.z - a.z)) * 0.75
+		var t0 := skel.get_bone_global_rest(skel.find_bone("t0")).origin
+		var t2 := skel.get_bone_global_rest(skel.find_bone("t2")).origin
+		var dir := (t2 - t0).normalized()
+		var to := Vector3(0.8, -0.55, -0.1)
+		to = (to - dir * to.dot(dir)).normalized()
+		for k in 3:
+			_add("t%d" % k, (-to).cross(-dir).normalized())
+
+	func _add(name: String, axis: Vector3) -> void:
+		var b := skel.find_bone(name)
+		rest[b] = skel.get_bone_rest(b).basis.get_rotation_quaternion()
+		flex[b] = (skel.get_bone_global_rest(b).basis.inverse() * axis).normalized()
+
+	func bend_finger(f: int, k: int, angle: float, curl: float) -> void:
+		var b := skel.find_bone("f%d_%d" % [f, k])
+		var q: Quaternion = rest[b]
+		if k == 0:
+			var y: float = yaw[b]
+			q = q * Quaternion((side[b] as Vector3).normalized(), y * (0.4 + 0.6 * minf(curl, 1.0)))
+		# The model rests slightly bent already, so ask for a little less.
+		skel.set_bone_pose_rotation(b, q * Quaternion(flex[b] as Vector3, -angle * 0.9))
+
+	func bend_thumb(k: int, angle: float) -> void:
+		var b := skel.find_bone("t%d" % k)
+		var q: Quaternion = rest[b]
+		skel.set_bone_pose_rotation(b, q * Quaternion(flex[b] as Vector3, -angle))
+
+static func _tex(name: String) -> Texture2D:
+	return load(DIR + name + ".jpg")
+
+static func material(name: String) -> StandardMaterial3D:
+	if _mats.has(name):
+		return _mats[name]
+	var m := StandardMaterial3D.new()
+	var spec: Array = {
+		# colour, roughness, metallic
+		"gun_metal": [Color(0.16, 0.168, 0.18), 0.62, 0.65],
+		"gun_polymer": [Color(0.105, 0.108, 0.112), 0.72, 0.05],
+		"gun_steel": [Color(0.36, 0.36, 0.37), 0.5, 0.9],
+		"gun_rubber": [Color(0.035, 0.035, 0.037), 0.92, 0.0],
+		"gun_glass": [Color(0.1, 0.24, 0.28), 0.05, 0.7],
+		"gun_reticle": [Color(1.0, 0.12, 0.08), 0.5, 0.0],
+		"gun_brass": [Color(0.75, 0.57, 0.26), 0.35, 0.95],
+		"glove_fabric": [Color(0.2, 0.2, 0.21), 0.92, 0.0],
+		"glove_leather": [Color(0.13, 0.115, 0.105), 1.0, 0.0],
+		"glove_armor": [Color(0.095, 0.098, 0.105), 0.5, 0.25],
+		"sleeve": [Color(0.155, 0.17, 0.155), 0.95, 0.0],
+		"strap": [Color(0.075, 0.073, 0.07), 0.85, 0.0],
+		"screen": [Color(0.09, 0.06, 0.045), 0.15, 0.0],
+	}.get(name, [Color.MAGENTA, 0.5, 0.0])
+	m.albedo_color = spec[0]
+	m.roughness = spec[1]
+	m.metallic = spec[2]
+	match name:
+		"gun_reticle":
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		"screen":
+			m.emission_enabled = true
+			m.emission = spec[0]
+			m.emission_energy_multiplier = 0.05
+		"gun_metal", "gun_polymer", "gun_steel":
+			# Blotchy roughness reads as handling wear and wet patches.
+			m.roughness_texture = _tex("metal_rough")
+			m.roughness = minf(1.0, spec[1] * 1.6)
+			m.uv1_triplanar = true
+			m.uv1_scale = Vector3.ONE * 5.0
+		"glove_fabric", "sleeve", "strap":
+			var fine := 16.0 if name != "sleeve" else 13.0
+			m.normal_scale = 0.7
+			m.albedo_texture = _tex("fabric_color")
+			m.albedo_color = (spec[0] as Color) * 1.25
+			m.normal_enabled = true
+			m.normal_texture = _tex("fabric_normal")
+			m.uv1_scale = Vector3.ONE * fine
+		"glove_leather":
+			m.normal_enabled = true
+			m.normal_texture = _tex("leather_normal")
+			m.roughness_texture = _tex("leather_rough")
+			m.uv1_scale = Vector3.ONE * 8.0
+	_mats[name] = m
+	return m
+
+static func _dress(mesh: Mesh) -> Mesh:
+	for i in mesh.get_surface_count():
+		var name := mesh.surface_get_material(i).resource_name
+		if name != "":   # empty once dressed: the mesh is shared between uses
+			mesh.surface_set_material(i, material(name))
+	return mesh
+
+static func _find(scene: PackedScene, path: String) -> Mesh:
+	var key := scene.resource_path + "/" + path
+	if not _meshes.has(key):
+		var root := scene.instantiate()
+		var nodes := root.find_children("*", "MeshInstance3D", true, false)
+		for n in nodes:
+			if path == "" or n.name == path:
+				_meshes[key] = _dress((n as MeshInstance3D).mesh)
+				break
+		root.free()
+	return _meshes[key]
+
+static func gun_part(part: String) -> Mesh:
+	return _find(CARBINE, part)
+
+static func arm_mesh(left: bool) -> Mesh:
+	var scene := ARM_L if left else ARM_R
+	var key := scene.resource_path + "/all"
+	if not _meshes.has(key):
+		# The sleeve and its trim arrive as two objects; join them into one mesh.
+		var root := scene.instantiate()
+		var out := ArrayMesh.new()
+		for n in root.find_children("*", "MeshInstance3D", true, false):
+			var src: Mesh = (n as MeshInstance3D).mesh
+			for i in src.get_surface_count():
+				out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, src.surface_get_arrays(i))
+				out.surface_set_material(out.get_surface_count() - 1,
+					material(src.surface_get_material(i).resource_name))
+		root.free()
+		_meshes[key] = out
+	return _meshes[key]
+
+## Adds a hand under parent and returns the object that poses it.
+static func make_hand(parent: Node3D) -> Hand:
+	var root := HAND.instantiate()
+	parent.add_child(root)
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		_dress(mi.mesh)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var h := Hand.new()
+	h.setup(root.find_children("*", "Skeleton3D", true, false)[0])
+	return h
