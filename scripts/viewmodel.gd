@@ -28,6 +28,7 @@ var _kick := 0.0
 var _draw := 0.0
 var _reload := 0.0
 var _reload_len := 1.0
+var _reach := 0.0   # left hand back at the charging handle: drop its elbow
 var _throw := 0.0
 var _time := 0.0
 var _lower := 0.0
@@ -42,7 +43,8 @@ const BLOWBACK := [0.028, 0.03, 0.0, 0.032]
 const RACK := [0.065, 0.085, 0.075, 0.036]
 ## Where each forearm heads (from the wrist) toward an elbow that stays off screen.
 const ELBOW_R := [Vector3(0.08, -0.09, 0.3), Vector3(0.08, -0.09, 0.3), Vector3(0.08, -0.09, 0.3), Vector3(0.1, -0.12, 0.28)]
-const ELBOW_L := [Vector3(-0.24, -0.2, 0.14), Vector3(-0.22, -0.2, 0.17), Vector3(-0.22, -0.2, 0.2), Vector3(-0.17, -0.14, 0.25)]
+const ELBOW_REACH := Vector3(-0.1, -0.4, -0.03)
+const ELBOW_L := [Vector3(-0.31, -0.19, 0.17), Vector3(-0.22, -0.2, 0.17), Vector3(-0.22, -0.2, 0.2), Vector3(-0.17, -0.14, 0.25)]
 const CURL_MAX := [1.45, 1.6, 1.2]
 const THUMB_MAX := [0.35, 0.65, 0.75]
 const L_CURL := [0.62, 0.55, 0.5, 0.8]
@@ -65,7 +67,6 @@ var _r_bolt := Transform3D.IDENTITY
 # Hands: index 0 right, 1 left.
 var _hands: Array[Node3D] = []
 var _skeletons: Array = []
-var _arms: Array[Node3D] = []
 
 # Animation state.
 var _rec := Vector3.ZERO
@@ -96,7 +97,6 @@ func _ready() -> void:
 		models.append(m)
 	for side in 2:
 		_make_hand(side == 1)
-		_arms.append(_mi(rig, Kit.arm_mesh(side == 1)))
 	_mag_xf = _mag_rest[current]
 
 # --- public API --------------------------------------------------------------------------
@@ -250,6 +250,7 @@ func _process(delta: float) -> void:
 	_rack = 0.0
 	_bolt_lift = 0.0
 	_bump = 0.0
+	_reach = 0.0
 	if _draw > 0.0:
 		_lx = _l_off(i).interpolate_with(_l_rest[i], _ph(e, 0.3, 0.9))
 	if _reload > 0.0:
@@ -268,6 +269,8 @@ func _process(delta: float) -> void:
 		_throw_pose(1.0 - _throw)
 	if i == 2 and _bolt_t >= 0.18 and _reload <= 0.0:
 		_bolt_pose(clampf((_bolt_t - 0.18) / 0.62, 0.0, 1.0))
+	if i == 0:
+		pos += Vector3(0.0, -0.05, -0.11) * _reach   # its handle sits close to the eye
 	pos.y += _bump * 0.012
 	rot.x += _bump * 0.035
 
@@ -302,6 +305,7 @@ func _reload_rifle(t: float) -> void:
 		if t > 0.66:
 			_bolt_pose(clampf((t - 0.66) / 0.28, 0.0, 1.0))
 		return
+	_reach = _ph(t, 0.62, 0.68) * (1.0 - _ph(t, 0.86, 0.96))
 	var travel: float = RACK[i]
 	var pull := _ph(t, 0.74, 0.8) * (1.0 - _ph(t, 0.805, 0.83))
 	_rack = pull * travel
@@ -411,13 +415,12 @@ func _place_hand(h: int, xf: Transform3D, curl: float, index: float, thumb: floa
 		sk.bend_thumb(k, thumb * tm)
 	# Forearm: from the wrist toward an off-screen elbow, rolled with the back of the hand.
 	var off: Vector3 = ELBOW_R[current] if h == 0 else ELBOW_L[current]
-	var z := off.normalized()
-	var up := xf.basis.y
-	var y := up - z * up.dot(z)
-	if y.length_squared() < 0.0001:
-		y = Vector3.UP - z * z.y
-	y = y.normalized()
-	_arms[h].transform = Transform3D(Basis(y.cross(z), y, z), xf.origin)
+	var reach := _reach if h == 1 else 0.0
+	off = off.normalized().slerp(ELBOW_REACH.normalized(), reach) * off.length()
+	var local := xf.basis.inverse() * off
+	if h == 1:
+		local.x = -local.x   # the left hand is the right one mirrored
+	_skeletons[h].aim_arm(local, lerpf(1.1, 2.3, reach))
 
 # --- construction ------------------------------------------------------------------------
 
@@ -466,7 +469,7 @@ func _build(i: int) -> Node3D:
 			d = Vector3(0, -cos(0.3), sin(0.3))
 			var top := Vector3(0, -0.07, 0.045) - d * 0.05
 			_r_rest.append(_grip(false, d, Vector3.RIGHT, top + d * 0.036))
-			_l_rest.append(_grip(true, Vector3(0, -1, 0.05), Vector3(-1, 0, 0.25), Vector3(0, -0.05, -0.315), 0.037, 0.072))
+			_l_rest.append(_grip(true, Vector3(0, -1, 0.05), Vector3(-1, 0, 0.25), Vector3(0, -0.05, -0.275), 0.037, 0.072))
 			_l_mag.append(_grip(true, Vector3.DOWN, Vector3(-1, 0, 0.3), Vector3(0, -0.07, -0.005), 0.03, 0.07))
 			_l_handle.append(_grip(true, Vector3.LEFT, Vector3(0, 0.45, -0.89), Vector3(-0.012, 0.0, 0.02), 0.02, 0.08))
 		1:

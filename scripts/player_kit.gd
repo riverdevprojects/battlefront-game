@@ -5,8 +5,6 @@ extends RefCounted
 const GUNS := [preload("res://assets/models/player/carbine.glb"), preload("res://assets/models/player/heavy.glb"),
 	preload("res://assets/models/player/sniper.glb"), preload("res://assets/models/player/pistol.glb")]
 const HAND := preload("res://assets/models/player/hand.glb")
-const ARM_R := preload("res://assets/models/player/arm_r.glb")
-const ARM_L := preload("res://assets/models/player/arm_l.glb")
 const DIR := "res://assets/textures/player/"
 
 static var _mats := {}
@@ -38,6 +36,20 @@ class Hand extends RefCounted:
 		to = (to - dir * to.dot(dir)).normalized()
 		for k in 3:
 			_add("t%d" % k, (-to).cross(-dir).normalized())
+
+	## Points the forearm at the elbow, given in hand space. The wrist never bends past a
+	## human range, so the skin cannot pinch.
+	func aim_arm(dir: Vector3, limit := 1.1) -> void:
+		var z := dir.normalized()
+		var bend := Vector3.BACK.angle_to(z)
+		if bend > limit:
+			z = Vector3.BACK.slerp(z, limit / bend).normalized()
+		var y := (Vector3.UP - z * z.y).normalized()
+		var turn := Basis(y.cross(z), y, z)
+		var b := skel.find_bone("arm")
+		var parent := skel.get_bone_global_rest(skel.get_bone_parent(b)).basis
+		var goal := parent.inverse() * turn * skel.get_bone_global_rest(b).basis
+		skel.set_bone_pose_rotation(b, goal.get_rotation_quaternion())
 
 	func _add(name: String, axis: Vector3) -> void:
 		var b := skel.find_bone(name)
@@ -78,8 +90,10 @@ static func material(name: String) -> StandardMaterial3D:
 		"glove_leather": [Color(0.085, 0.08, 0.078), 0.86, 0.0],
 		"glove_armor": [Color(0.095, 0.098, 0.105), 0.5, 0.25],
 		"sleeve": [Color(0.95, 0.95, 0.95), 0.95, 0.0],
-		"sleeve_trim": [Color(0.17, 0.18, 0.13), 0.95, 0.0],
 		"strap": [Color(0.075, 0.073, 0.07), 0.85, 0.0],
+		"manny_shell": [Color(0.36, 0.37, 0.39), 0.42, 0.15],
+		"manny_joint": [Color(0.045, 0.048, 0.052), 0.55, 0.3],
+		"skin": [Color(0.36, 0.235, 0.175), 0.7, 0.0],
 		"screen": [Color(0.09, 0.06, 0.045), 0.15, 0.0],
 	}.get(name, [Color.MAGENTA, 0.5, 0.0])
 	m.albedo_color = spec[0]
@@ -100,8 +114,8 @@ static func material(name: String) -> StandardMaterial3D:
 			m.roughness = minf(1.0, spec[1] * 1.6)
 			m.uv1_triplanar = true
 			m.uv1_scale = Vector3.ONE * 5.0
-		"glove_fabric", "sleeve", "sleeve_trim", "strap":
-			var fine := 16.0 if not name.begins_with("sleeve") else 13.0
+		"glove_fabric", "sleeve", "strap":
+			var fine := 16.0 if name != "sleeve" else 13.0
 			m.vertex_color_use_as_albedo = name == "sleeve"   # the camouflage
 			m.normal_scale = 0.7
 			m.albedo_texture = _tex("fabric_color")
@@ -109,6 +123,12 @@ static func material(name: String) -> StandardMaterial3D:
 			m.normal_enabled = true
 			m.normal_texture = _tex("fabric_normal")
 			m.uv1_scale = Vector3.ONE * fine
+		"skin":
+			m.normal_enabled = true
+			m.normal_texture = _tex("leather_normal")
+			m.normal_scale = 0.8
+			m.metallic_specular = 0.3
+			m.uv1_scale = Vector3.ONE * 14.0
 		"glove_leather":
 			m.normal_enabled = true
 			m.normal_texture = _tex("leather_normal")
@@ -138,23 +158,6 @@ static func _find(scene: PackedScene, path: String) -> Mesh:
 
 static func gun_part(gun: int, part: String) -> Mesh:
 	return _find(GUNS[gun], part)
-
-static func arm_mesh(left: bool) -> Mesh:
-	var scene := ARM_L if left else ARM_R
-	var key := scene.resource_path + "/all"
-	if not _meshes.has(key):
-		# The sleeve and its trim arrive as two objects; join them into one mesh.
-		var root := scene.instantiate()
-		var out := ArrayMesh.new()
-		for n in root.find_children("*", "MeshInstance3D", true, false):
-			var src: Mesh = (n as MeshInstance3D).mesh
-			for i in src.get_surface_count():
-				out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, src.surface_get_arrays(i))
-				out.surface_set_material(out.get_surface_count() - 1,
-					material(src.surface_get_material(i).resource_name))
-		root.free()
-		_meshes[key] = out
-	return _meshes[key]
 
 ## Adds a hand under parent and returns the object that poses it.
 static func make_hand(parent: Node3D) -> Hand:

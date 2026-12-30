@@ -8,3 +8,8 @@ the hand mesh, skeleton and weights from the MakeHuman base mesh
 (https://github.com/makehumancommunity/makehuman, `data/3dobjs/base.obj`, `data/rigs/default*`),
 and textures Fabric045, Leather026 and Metal032 from https://ambientcg.com.
 The carbine and sleeves are modelled by the script itself.
+
+## First-person arm (assets/models/player/hand.glb)
+Mesh, skeleton and weights from Epic Games Unreal Engine 5 Third Person template (Manny), Copyright Epic Games, Inc.,
+used under the Unreal Engine EULA terms for template "Examples". Source export: github.com/toyxyz/toyxyz_RGBMocap
+(third_party/ue5_mannequin). Built with tools/mannyarms.py.
