@@ -2,12 +2,13 @@
 
     python playergen.py <makehuman-data-dir> <out-dir>
 
-Writes hand.glb (skinned, gloved right hand), arm_r.glb, arm_l.glb (sleeves) and carbine.glb.
+Writes hand.glb (one skinned arm: gloved right hand and sleeved forearm) and the four guns.
 The hand mesh, skeleton and weights come from MakeHuman's base mesh (CC0).
 Everything is authored in the game's space: -Z forward, +Y up, metres.
 """
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
 
 SRC, OUT = Path(sys.argv[1]), Path(sys.argv[2])
+STYLE = os.environ.get("ARMS", "A")   # A combat sleeve, B rolled sleeves, C armoured sleeve
 OUT.mkdir(parents=True, exist_ok=True)
 
 
@@ -54,6 +56,7 @@ def mats():
         "glove_leather": material("glove_leather", (0.018, 0.016, 0.015), 0.6),
         "glove_armor": material("glove_armor", (0.014, 0.014, 0.016), 0.45, 0.2),
         "sleeve": material("sleeve", (0.045, 0.052, 0.05), 0.95),
+        "skin": material("skin", (0.5, 0.3, 0.2), 0.6),
         "sleeve_trim": material("sleeve_trim", (0.04, 0.045, 0.035), 0.95),
         "strap": material("strap", (0.012, 0.012, 0.012), 0.85),
         "screen": material("screen", (0.9, 0.35, 0.08), 0.3, 0.0, 0.7),
@@ -314,11 +317,11 @@ def carbine():
             body.cyl("gun_steel", (s * 0.0262, y - 0.008, z), 0.0034, 0.003, axis="x", segs=14, bore=0.0016)
     rail(body, 0.0575, -0.432, 0.048)
     # Vertical fore-grip: it keeps the support hand out in the open, below the handguard.
-    body.box("gun_metal", (0, 0.001, -0.315), (0.024, 0.008, 0.052), bevel=0.0018)
-    body.side("gun_polymer", [(-0.334, -0.002), (-0.298, -0.002), (-0.294, -0.098), (-0.3, -0.106),
-                              (-0.33, -0.106), (-0.336, -0.098)], 0.027, bevel=0.0095)
+    body.box("gun_metal", (0, 0.001, -0.275), (0.024, 0.008, 0.052), bevel=0.0018)
+    body.side("gun_polymer", [(-0.294, -0.002), (-0.258, -0.002), (-0.254, -0.098), (-0.26, -0.106),
+                              (-0.29, -0.106), (-0.296, -0.098)], 0.027, bevel=0.0095)
     for k in range(6):
-        body.cyl("gun_rubber", (0, -0.026 - k * 0.0135, -0.315), 0.0145, 0.004, axis="y", segs=24, bevel=0.0008)
+        body.cyl("gun_rubber", (0, -0.026 - k * 0.0135, -0.275), 0.0145, 0.004, axis="y", segs=24, bevel=0.0008)
     # Barrel, gas block and a ported muzzle brake.
     body.cyl("gun_steel", (0, 0.018, -0.5), 0.0082, 0.14)
     body.cyl("gun_metal", (0, 0.018, -0.455), 0.0115, 0.024)
@@ -647,13 +650,66 @@ def read_base():
     return verts, faces
 
 
+CAMO = [(0.066, 0.072, 0.042), (0.125, 0.112, 0.066), (0.058, 0.044, 0.026), (0.200, 0.178, 0.115)]
+
+
+def camo(p, seed):
+    """Broken multi-tone camouflage, as vertex colour so it has no seams or tiling."""
+    def n(scale, off):
+        q = Vector((p.x * scale, p.y * scale, p.z * scale * 0.7)) + Vector((off + seed, off * 1.7, off * 0.3))
+        return noise.noise(q) + 0.5 * noise.noise(q * 2.3)
+
+    c = CAMO[0]
+    if n(22, 1.0) > 0.02:
+        c = CAMO[1]
+    if n(27, 7.0) > 0.3:
+        c = CAMO[2]
+    if n(46, 13.0) > 0.42:
+        c = CAMO[3]
+    return (*c, 1.0)
+
+
+def sleeve_cloth(bm):
+    """A loose combat sleeve over the forearm: a cuff lip at the wrist, then soft folds."""
+    faces = [f for f in bm.faces if f.material_index == 4]
+    edges = list({e for f in faces for e in f.edges})
+    bmesh.ops.subdivide_edges(bm, edges=edges, cuts=1, use_grid_fill=True, smooth=0.6)
+    bm.normal_update()
+    cloth = {v for f in bm.faces if f.material_index == 4 for v in f.verts}
+    moves = []
+    for v in cloth:
+        g = Vector((v.co.x, v.co.z, -v.co.y))
+        t = min(1.0, max(0.0, (g.z - 0.028) / 0.16))
+        loose = 0.0042 + 0.0075 * t
+        if STYLE == "C":
+            loose = 0.0022 + 0.002 * t
+        ang = math.atan2(g.y, g.x)
+        warp = noise.noise(Vector((g.x * 30, g.y * 30, g.z * 14)))
+        bunch = math.exp(-((g.z - 0.062) / 0.028) ** 2) + 0.9 * math.exp(-((g.z - 0.23) / 0.06) ** 2)
+        wave = math.sin(g.z * 205 + math.sin(ang * 2 + g.z * 19) * 2.2 + warp * 3.0)
+        fold = bunch * 0.0034 * math.copysign(abs(wave) ** 0.7, wave) + noise.noise(Vector((g.x * 55, g.y * 55, g.z * 22))) * 0.0022
+        if STYLE == "C":
+            fold *= 0.25
+        if STYLE == "B":   # the rolled cuff sits thick where the bare arm ends
+            loose += 0.0085 * math.exp(-((g.z - 0.18) / 0.016) ** 2) + 0.005 * math.exp(-((g.z - 0.205) / 0.009) ** 2)
+        moves.append((v, v.normal * (loose + fold)))
+    for v, d in moves:
+        v.co += d
+    # A stitched cuff band where the sleeve ends, just proud of the cloth.
+    bm.normal_update()
+    for v in cloth:
+        z = -v.co.y
+        if z < 0.05 and STYLE != "B":
+            v.co += v.normal * 0.0022
+
+
 def guards(glove, m, heads, tails, order):
     """Knuckle shells, finger plates and a back-of-hand plate, sat on the glove's surface."""
     surface = BVHTree.FromPolygons([v.co.copy() for v in glove.data.vertices],
                                    [list(p.vertices) for p in glove.data.polygons])
 
     def top(p):
-        hit = surface.ray_cast(B((p.x, p.y + 0.05, p.z)), B((0, -1, 0)), 0.09)[0]
+        hit = surface.ray_cast(B((p.x, p.y + 0.09, p.z)), B((0, -1, 0)), 0.16)[0]
         return hit.z if hit else p.y + 0.008   # Blender Z is game Y
 
     made = []
@@ -683,12 +739,19 @@ def guards(glove, m, heads, tails, order):
         k = heads["f%d_0" % f]
         d = tails["f%d_0" % f] - k
         shell("hand", k + Vector((0, 0, 0.003)), d, 0.0150, 0.0055, 0.019, "glove_armor")
-        for seg, w, l in [(0, 0.0115, 0.45), (1, 0.0105, 0.6)]:
+        for seg, w, l in ([] if STYLE == "B" else [(0, 0.0115, 0.45), (1, 0.0105, 0.6)]):
             a, b = heads["f%d_%d" % (f, seg)], tails["f%d_%d" % (f, seg)]
             shell("f%d_%d" % (f, seg), a.lerp(b, 0.58 if seg == 0 else 0.45), b - a, w, 0.0028, (b - a).length * l, "glove_leather")
     for x, bone in [(-0.011, "hand"), (0.012, "hand")]:
         shell(bone, Vector((x, 0.0, -0.045)), Vector((x * 0.6, 0, -1)), 0.017, 0.0022, 0.040, "glove_leather")
     shell("hand", Vector((0.0, 0.0, -0.014)), Vector((0, 0, -1)), 0.046, 0.0035, 0.015, "strap")
+    if STYLE == "C":
+        # Segmented plates down the forearm, as on a mannequin, in field colours.
+        for z, w, l in [(0.075, 0.034, 0.05), (0.135, 0.044, 0.058), (0.205, 0.052, 0.068)]:
+            shell("arm", Vector((0.0, 0.0, z)), Vector((0, 0, -1)), w, 0.0075, l, "glove_armor", sink=0.1)
+            turn = Matrix.Rotation(math.radians(float(os.environ.get("PLATE", "-85"))), 3, "Y")
+            for v in made[-1].data.vertices:   # round to the side the player sees
+                v.co = turn @ v.co
     a, b = heads["t2"], tails["t2"]
     shell("t1", heads["t1"].lerp(tails["t1"], 0.5), tails["t1"] - heads["t1"], 0.012, 0.0028, 0.018, "glove_leather")
 
@@ -718,7 +781,7 @@ def hand():
 
     wrist = head("wrist.R")
     fwd = (head("finger3-1.R") - wrist)
-    scale = 0.094 / fwd.length
+    scale = 0.098 / fwd.length
     fwd.normalize()
     across = head("finger5-1.R") - head("finger2-1.R")   # index -> pinky
     x = (across - fwd * across.dot(fwd)).normalized()
@@ -740,26 +803,39 @@ def hand():
         if stem.startswith("finger"):
             f, k = stem.split("-")
             mine[bone] = names[f] + str(int(k) - 1)
-        elif stem.startswith("metacarpal") or stem.startswith("wrist") or stem.startswith("lowerarm"):
+        elif stem.startswith("metacarpal") or stem.startswith("wrist"):
             mine[bone] = "hand"
+        elif stem.startswith("lowerarm") or stem.startswith("upperarm"):
+            mine[bone] = "arm"
     vw = {}
     for bone, ours in mine.items():
         for i, w in weights[bone]:
             vw.setdefault(i, {}).setdefault(ours, 0.0)
             vw[i][ours] += w
 
+    # The arm is part of the same skin as the hand, as on a game mannequin, so the wrist has
+    # true anatomy and bends without a seam. Lay the forearm straight back along +Z at rest.
+    elbow = to_hand(head("lowerarm01.R")).normalized()
+    straight = elbow.rotation_difference(Vector((0, 0, 1)))
+
+    def posed(i):
+        p = to_hand(verts[i])
+        w = vw.get(i, {})
+        share = w.get("arm", 0.0) / max(sum(w.values()), 1e-6)
+        return p.lerp(straight @ p, share)
+
     keep = []
     for f in faces:
-        if all(sum(vw.get(i, {}).values()) > 0.6 and to_hand(verts[i]).z < 0.022 for i in f):
+        if all(sum(vw.get(i, {}).values()) > 0.6 and posed(i).z < 0.40 for i in f):
             keep.append(f)
     used = sorted({i for f in keep for i in f})
     index = {v: n for n, v in enumerate(used)}
-    pos = [to_hand(verts[i]) for i in used]
+    pos = [posed(i) for i in used]
 
     bm = bmesh.new()
     deform = bm.verts.layers.deform.verify()   # before the vertices: adding a layer later voids them
     bvs = [bm.verts.new(B(p)) for p in pos]
-    order = ["hand"] + ["f%d_%d" % (f, k) for f in range(4) for k in range(3)] + ["t%d" % k for k in range(3)]
+    order = ["hand"] + ["f%d_%d" % (f, k) for f in range(4) for k in range(3)] + ["t%d" % k for k in range(3)] + ["arm"]
     for n, i in enumerate(used):
         total = sum(vw[i].values())
         for bone, w in vw[i].items():
@@ -769,8 +845,8 @@ def hand():
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     for v in bm.verts:   # the glove's own thickness
-        v.co += v.normal * 0.0011
-    ob = link("hand", bm, [m["glove_fabric"], m["glove_leather"], m["glove_armor"], m["strap"]])
+        v.co += v.normal * 0.0016
+    ob = link("hand", bm, [m["glove_fabric"], m["glove_leather"], m["glove_armor"], m["strap"], m["sleeve"], m["skin"]])
     for n in order:
         ob.vertex_groups.new(name=n)
     bpy.context.view_layer.objects.active = ob
@@ -780,8 +856,9 @@ def hand():
 
     heads = {"hand": Vector(), }
     tails = {"hand": Vector((0, 0, -0.06))}
+    heads["arm"], tails["arm"] = Vector(), Vector((0, 0, 0.25))
     for bone, ours in mine.items():
-        if ours != "hand":
+        if ours not in ("hand", "arm"):
             heads[ours] = to_hand(head(bone))
             tails[ours] = to_hand(tail(bone))
 
@@ -799,13 +876,30 @@ def hand():
         tip = sum(v[deform].get(t, 0.0) for v in f.verts for t in tips) / len(f.verts)
         f.material_index = 1 if (gy < -0.35 or tip > 0.8) else 0
         if g.z > -0.004:
-            f.material_index = 3
+            f.material_index = 3 if g.z < 0.016 else 0
+        if g.z > 0.028:
+            f.material_index = 4
+        if STYLE == "B":
+            # Fingerless gloves and a bare forearm up to the rolled sleeve.
+            far = sum(v[deform].get(order.index("f%d_%d" % (k, j)), 0.0) for v in f.verts for k in range(4) for j in (1, 2))
+            thumb = sum(v[deform].get(order.index("t2"), 0.0) for v in f.verts)
+            if far / len(f.verts) > 0.6 or thumb / len(f.verts) > 0.6:
+                f.material_index = 5
+            if 0.03 < g.z <= 0.165:
+                f.material_index = 5
+            elif g.z > 0.165:
+                f.material_index = 4
+    sleeve_cloth(bm)
     cube_uv(bm)
 
     bm.to_mesh(ob.data)
     bm.free()
     for p in ob.data.polygons:
         p.use_smooth = True
+    colours = ob.data.color_attributes.new("col", "FLOAT_COLOR", "POINT")
+    for i, v in enumerate(ob.data.vertices):
+        colours.data[i].color = (0.052, 0.062, 0.038, 1.0) if STYLE == "C" else camo(Vector((v.co.x, v.co.z, -v.co.y)), 0.0)
+    ob.data.color_attributes.active_color = colours
     guards(ob, m, heads, tails, order)
 
     arm = bpy.data.armatures.new("rig")
@@ -819,7 +913,8 @@ def hand():
         e.head = B(heads[n])
         e.tail = B(tails[n])
         made[n] = e
-    for n in order[1:]:
+    made["arm"].parent = made["hand"]
+    for n in order[1:-1]:
         k = int(n[-1])
         made[n].parent = made["hand" if k == 0 else n[:-1] + str(k - 1)]
     bpy.ops.object.mode_set(mode="OBJECT")
@@ -831,143 +926,8 @@ def hand():
     print(json.dumps(info))
 
 
-# --- sleeves -----------------------------------------------------------------------------
-
-def sleeve_radius(t):
-    return 0.033 + 0.034 * min(1.0, t * 1.4) ** 0.9
-
-
-CAMO = [(0.066, 0.072, 0.042), (0.125, 0.112, 0.066), (0.058, 0.044, 0.026), (0.200, 0.178, 0.115)]
-
-
-def camo(p, seed):
-    """Broken multi-tone camouflage, as vertex colour so it has no seams or tiling."""
-    def n(scale, off):
-        q = Vector((p.x * scale, p.y * scale, p.z * scale * 0.7)) + Vector((off + seed, off * 1.7, off * 0.3))
-        return noise.noise(q) + 0.5 * noise.noise(q * 2.3)
-
-    c = CAMO[0]
-    if n(22, 1.0) > 0.02:
-        c = CAMO[1]
-    if n(27, 7.0) > 0.3:
-        c = CAMO[2]
-    if n(46, 13.0) > 0.42:
-        c = CAMO[3]
-    return (*c, 1.0)
-
-
-def folded_tube(mat, left):
-    """The sleeve is cloth: cut too long, then pushed up the forearm so it really folds."""
-    length, n_a, n_z, stretch = 0.47, 72, 110, 1.24
-    seed = 7.3 if left else 0.0
-
-    def tube(name, k, ln, na, nz, jitter):
-        bm = bmesh.new()
-        rings = []
-        for j in range(nz + 1):
-            t = j / nz
-            ring = []
-            for i in range(na):
-                a = math.tau * i / na
-                q = sleeve_radius(t) * k * (1 + jitter * noise.noise(Vector((math.cos(a) * 2 + seed, math.sin(a) * 2, t * 9))))
-                ring.append(bm.verts.new((math.cos(a) * q, math.sin(a) * q * 0.84, t * ln)))
-            rings.append(ring)
-        for j in range(nz):
-            for i in range(na):
-                bm.faces.new((rings[j][i], rings[j][(i + 1) % na], rings[j + 1][(i + 1) % na], rings[j + 1][i]))
-        return link(name, bm, [])
-
-    core = tube("core", 0.86, length, 32, 40, 0.0)
-    core.modifiers.new("c", "COLLISION")
-    core.collision.thickness_outer = 0.0015
-    cloth = tube("cloth", 1.07, length * stretch, n_a, n_z, 0.025)
-    pin = cloth.vertex_groups.new(name="pin")
-    pin.add([i for i in range(len(cloth.data.vertices)) if i // n_a in (0, 1, n_z - 1, n_z)], 1.0, "REPLACE")
-    cloth.shape_key_add(name="Basis")
-    key = cloth.shape_key_add(name="pushed")
-    for i, v in enumerate(cloth.data.vertices):
-        x, y, z = v.co.x, v.co.y / 0.84, v.co.z / stretch
-        if i // n_a >= n_z - 1:   # a little twist, so creases run at a slant
-            x, y = x * math.cos(0.35) - y * math.sin(0.35), x * math.sin(0.35) + y * math.cos(0.35)
-        key.data[i].co = Vector((x, y * 0.84, z))
-    for value, frame in [(0, 1), (1, 40)]:
-        key.value = value
-        key.keyframe_insert("value", frame=frame)
-    mod = cloth.modifiers.new("cloth", "CLOTH")
-    st = mod.settings
-    st.vertex_group_mass = "pin"
-    st.quality, st.mass = 8, 0.15
-    st.tension_stiffness = st.compression_stiffness = 25
-    st.shear_stiffness, st.bending_stiffness = 8, 0.08
-    st.effector_weights.gravity = 0.15
-    mod.collision_settings.distance_min = 0.0015
-    mod.collision_settings.use_self_collision = True
-    mod.collision_settings.self_distance_min = 0.0015
-    scene = bpy.context.scene
-    scene.frame_start, scene.frame_end = 1, 60
-    mod.point_cache.frame_start, mod.point_cache.frame_end = 1, 60
-    for f in range(1, 61):
-        scene.frame_set(f)
-    result = cloth.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    points = [v.co.copy() for v in result.data.vertices]
-    faces = [list(p.vertices) for p in cloth.data.polygons]
-    for o in (core, cloth):
-        bpy.data.objects.remove(o)
-    bm = bmesh.new()
-    verts = [bm.verts.new(B((p.x, p.y, 0.016 + p.z))) for p in points]
-    for f in faces:
-        bm.faces.new([verts[i] for i in f])
-    # Keep the big folds, lose the crumbs.
-    for _ in range(3):
-        bmesh.ops.smooth_vert(bm, verts=[v for v in bm.verts if not v.is_boundary], factor=0.55,
-                              use_axis_x=True, use_axis_y=True, use_axis_z=True)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    cube_uv(bm)
-    ob = link("sleeve", bm, [mat])
-    colours = ob.data.color_attributes.new("col", "FLOAT_COLOR", "POINT")
-    for i, p in enumerate(points):
-        colours.data[i].color = camo(p, seed)
-    ob.data.color_attributes.active_color = colours
-
-
-def sleeve(name, left):
-    """Cuff and folded sleeve from the wrist (origin) back toward the elbow (+Z)."""
-    reset()
-    m = mats()
-    folded_tube(m["sleeve"], left)
-    p = Part("trim")
-    oval = []
-
-    def band(mat, z, ra, rb, width, depth=0.0035):
-        t = bmesh.new()
-        loops = []
-        for zz, grow in [(z - width / 2, 0.0), (z + width / 2, 0.0), (z + width / 2, -depth), (z - width / 2, -depth)]:
-            loops.append([t.verts.new(B((math.cos(math.tau * i / 40) * (ra + grow), math.sin(math.tau * i / 40) * (rb + grow), zz))) for i in range(40)])
-        for j in range(4):
-            a, b = loops[j], loops[(j + 1) % 4]
-            for i in range(40):
-                t.faces.new((a[i], a[(i + 1) % 40], b[(i + 1) % 40], b[i]))
-        p._finish(t, mat, 0.0012)
-
-    # Gauntlet of the glove over the wrist, strap and buckle, then the sleeve's cuff.
-    band("glove_fabric", 0.026, 0.0345, 0.0285, 0.05, 0.006)
-    band("strap", 0.022, 0.0368, 0.0308, 0.016)
-    p.box("glove_armor", (0.012, 0.031, 0.022), (0.018, 0.005, 0.02), bevel=0.0018)
-    band("sleeve_trim", 0.058, 0.0405, 0.0338, 0.022, 0.008)
-    # A cuff tab, and on the support arm a plain field watch.
-    p.box("strap", (0.0, 0.034, 0.066), (0.022, 0.003, 0.018), bevel=0.0012)
-    if left:
-        band("strap", 0.105, 0.0485, 0.041, 0.017)
-        p.cyl("gun_metal", (-0.049, 0.0, 0.105), 0.0155, 0.008, axis="x", segs=28, bevel=0.0012)
-        p.cyl("gun_glass", (-0.0536, 0.0, 0.105), 0.012, 0.0016, axis="x", segs=28, bevel=0.0003)
-    p.done()
-    export(OUT / (name + ".glb"))
-
-
 carbine()
 heavy()
 sniper()
 pistol()
 hand()
-sleeve("arm_r", False)
-sleeve("arm_l", True)
