@@ -11,7 +11,7 @@ void fragment(){
 	ALPHA=tex.a;
 	ALPHA_SCISSOR_THRESHOLD=.38;
 	NORMAL=normalize(mix(NORMAL,(VIEW_MATRIX*vec4(0.,1.,0.,0.)).xyz,.39));
-	ALBEDO=tex.rgb*COLOR.rgb*vec3(.74,.53,.4);
-	BACKLIGHT=ALBEDO*.43;
+	ALBEDO=tex.rgb*COLOR.rgb*vec3(.98,.82,.57);
+	BACKLIGHT=ALBEDO*.62;
 	ROUGHNESS=.84;
 }

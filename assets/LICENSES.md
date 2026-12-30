@@ -41,4 +41,4 @@ assets/textures/tehran/medallion.png: original procedural knotted medallion carp
 dedicated to the public domain under CC0 1.0.
 Additional street hardware (Poly Haven, CC0 1.0): rollershutter_door and utility_box_01.
 Original procedural assets (CC0 1.0): spray.png (painted mulberry twigs and leaves) and
-bough0.json, bough1.json (attachment points on the corresponding tehrangen.py trees).
+bough0.tres, bough1.tres (attachment points on the corresponding tehrangen.py trees).

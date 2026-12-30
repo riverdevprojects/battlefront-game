@@ -530,9 +530,9 @@ var BUILDINGS := [
 	{"id": "B2", "r": Rect2(10, 0, 10, 12), "n": 2, "enter": true, "core": ["nw", "z"], "mat": "brick2", "win": {"s": 0},
 		"doors": [["s", 15.6, 1.3]], "gaps": [["w", 6.9, 8.1], ["e", 8.9, 10.1], ["s", 11.4, 12.6]], "arch": "pointed"},
 	{"id": "B3", "r": Rect2(20, 6, 10, 16), "n": 3, "enter": true, "core": ["ne", "z"], "mat": "brick", "win": {"s": 0, "e": 0, "n": 0, "w": 2},
-		"doors": [["s", 24.0, 1.3], ["e", 17.0, 1.3]], "gaps": [["w", 8.9, 10.1], ["e", 14.4, 15.6], ["s", 24.4, 25.6]], "arch": "round"},
+		"doors": [["s", 24.0, 1.3], ["e", 17.0, 1.3]], "gaps": [["w", 8.9, 10.1], ["e", 14.4, 15.6], ["e", 17.68, 19.22], ["s", 24.4, 25.6]], "arch": "round"},
 	{"id": "B4", "r": Rect2(33, 8, 10, 14), "n": 3, "enter": true, "core": ["se", "z"], "mat": "brick2", "win": {"w": 0, "s": 0, "n": 0, "e": 2},
-		"doors": [["w", 12.0, 1.3], ["s", 41.5, 1.3]], "gaps": [["w", 14.4, 15.6], ["s", 36.4, 37.6], ["e", 9.4, 10.6]], "arch": "seg"},
+		"doors": [["w", 12.0, 1.3], ["s", 41.5, 1.3]], "gaps": [["w", 14.4, 15.6], ["w", 17.68, 19.22], ["s", 36.4, 37.6], ["e", 9.4, 10.6]], "arch": "seg"},
 	{"id": "B5", "r": Rect2(43, 0, 10, 12), "n": 2, "enter": true, "core": ["ne", "z"], "mat": "brick", "win": {"s": 0},
 		"doors": [["s", 46.0, 1.3]], "gaps": [["w", 9.4, 10.6], ["e", 7.9, 9.1]], "arch": "pointed"},
 	{"id": "B6", "r": Rect2(53, 0, 11, 22), "n": 3, "enter": false, "mat": "render", "win": {"s": 0, "w": 0},
@@ -544,9 +544,9 @@ var BUILDINGS := [
 	{"id": "B9", "r": Rect2(20, 25.5, 10, 13), "n": 3, "enter": true, "core": ["sw", "z"], "mat": "brick2", "win": {"n": 0, "e": 0, "s": 0, "w": 2},
 		"doors": [["n", 26.0, 1.3], ["e", 33.0, 1.3]], "gaps": [["w", 30.4, 31.6], ["n", 24.4, 25.6], ["e", 29.4, 30.6]], "arch": "round"},
 	{"id": "B10", "r": Rect2(33, 25.5, 14, 11.5), "n": 3, "enter": true, "core": ["sw", "z"], "mat": "brick", "win": {"w": 0, "n": 0, "e": 0, "s": 0},
-		"doors": [["n", 41.0, 1.4], ["w", 29.5, 1.3]], "gaps": [["n", 36.4, 37.6], ["w", 29.4, 30.6], ["e", 30.4, 31.6]], "arch": "seg"},
+		"doors": [["n", 41.0, 1.4], ["w", 29.5, 1.3]], "gaps": [["n", 36.4, 37.6], ["w", 29.4, 30.6], ["e", 30.4, 31.6], ["e",27.86,29.40]], "arch": "seg"},
 	{"id": "B11", "r": Rect2(49.5, 25.5, 14.5, 11), "n": 3, "enter": true, "core": ["ne", "z"], "mat": "brick2", "win": {"w": 0, "n": 0, "s": 0},
-		"doors": [["w", 33.0, 1.3], ["n", 54.0, 1.4]], "gaps": [["w", 30.4, 31.6], ["n", 56.4, 57.6]], "arch": "pointed"},
+		"doors": [["w", 33.0, 1.3], ["n", 54.0, 1.4]], "gaps": [["w", 30.4, 31.6], ["w",27.86,29.40], ["n", 56.4, 57.6]], "arch": "pointed"},
 	{"id": "W1", "r": Rect2(33, 42, 16.5, 6), "n": 1, "enter": false, "mat": "render", "win": {}, "par": 0.7,
 		"doors": [], "gaps": [["n", 39.4, 40.6]], "arch": "flat"},
 	{"id": "SHED", "r": Rect2(10.6, 13.0, 3.0, 5.0), "n": 1, "h": 2.7, "enter": false, "mat": "render", "win": {}, "par": 0.35,
@@ -958,6 +958,7 @@ func build() -> void:
 	_yards()
 	_breaches()
 	_roof_links()
+	_jump_lips()
 	_far()
 	_spawns()
 	_roof_plant()
@@ -973,6 +974,7 @@ func build() -> void:
 			_details = Geo.new()
 	_streets()
 	_roof_finish()
+	_niches()
 	_commit(_details,"Services",false,51.)
 	_details = Geo.new()
 	_commit(_contact,"Contacts",false)
@@ -1575,7 +1577,7 @@ func _city() -> void:
 			var high := dist>113 and rng.randf()<.07
 			var height := 3.15*rng.randi_range(2,4) if not high else 3.15*rng.randi_range(5,9)
 			if dist<49: height = rng.randi_range(2,3)*3.15
-			if dist>60: p.y += .029*(dist-60.)
+			if dist>60: height += .023*(dist-60.)
 			if x<0 and z<0 and absf(float(x)/z-1.)<.4: height = 6.3
 			var sz := Vector3(rng.randf_range(7.1,10.8),height,rng.randf_range(9.2,11.6))
 			var color := Color(.94,.83,.74)*rng.randf_range(.55,1.)
@@ -1831,7 +1833,11 @@ func _pool(p: Vector3,x: float,z: float) -> void:
 			_details.color = Color(.6,.64,.56,.31)*rng.randf_range(.8,1.16)
 			_details.bbox("trim",mid,edge/pieces-axis*.006+dir.abs()*.225+Vector3.UP*.12,.013)
 	_details.color = Color.WHITE
-	_details.box("water",p+Vector3.UP*.379,Vector3(x-.32,.01,z-.32),4)
+	var u := Vector3.RIGHT*(x*.5-.15)
+	var v := Vector3.BACK*(z*.5-.15)
+	var surface := p+Vector3.UP*.384
+	var half := Vector2(u.x,v.z)
+	_details.quad_uv("water",surface-u-v,surface+u-v,surface+u+v,surface-u+v,Vector3.UP,-half,Vector2(half.x,-half.y),half,Vector2(-half.x,half.y))
 	_details.color = BRASS
 	_details.lathe("trim",p,PackedVector2Array([Vector2(.125,.38),Vector2(.085,.49),Vector2(.063,.53),Vector2(.055,.61)]),12)
 	for i in 10:
@@ -2133,6 +2139,47 @@ func _roof_finish() -> void:
 			_details.color = IRON
 			_details.cyl("trim",previous,p,.022,6,false)
 			previous = p
+	# Supply and overflow lines. Saddle clamps tie the galvanised tanks to sleepers.
+	for entry in [[17.4,6.4,2.3],[36,9.6,12.3],[56,9.6,3.7],[14.2,6.4,27.6],[25.6,9.6,31.6],[44.2,9.6,27.3],[61.9,9.6,34.8]]:
+		var c := Vector3(entry[0],entry[1],entry[2])
+		_details.color = IRON
+		for side in [-1,1]:
+			var v: Vector3 = c+Vector3.RIGHT*side*.486
+			_details.bbox("trim",v+Vector3.UP*.058,Vector3(.215,.116,1.01),.02)
+			for i in 16:
+				var ang := PI*i/16.
+				var pt := v+Vector3.UP*.62
+				var a := Vector3(0,sin(ang),cos(ang))
+				var b := Vector3(0,sin(ang+PI/16.),cos(ang+PI/16.))
+				var half := Vector3.RIGHT*.022
+				_details.quad("trim",pt+a*.442-half,pt+b*.442-half,pt+b*.442+half,pt+a*.442+half,a)
+			for k in [-1,1]:
+				_details.box("trim",v+Vector3(0,.36,k*.44),Vector3(.044,.52,.017))
+		var valve := c+Vector3(-1.117,.49,0)
+		_details.color = Color(.22,.125,.045,.58)
+		_details.cyl("trim",valve,c+Vector3(-.73,.49,0),.046,9)
+		_details.cyl("trim",valve-Vector3.UP*.48,valve+Vector3.UP*.028,.043,9)
+		_details.color = IRON
+		_details.cyl("trim",valve+Vector3.RIGHT*.085,valve+Vector3.RIGHT*.146,.092,8)
+		_details.cyl("trim",valve+Vector3.RIGHT*.118,valve+Vector3(.118,.174,0),.024,7)
+		_details.color = Color(.33,.013,.007,.34)
+		_details.cyl("trim",valve+Vector3(-.006,.174,0),valve+Vector3(.244,.174,0),.024,7)
+	# Cover over the exposed service ducts and a hazard label on each cooler.
+	for x in [39.1,40.3]:
+		var c := Vector3(x,9.6,30.2)
+		_details.color = Color(.21,.25,.27,.57)
+		_details.bbox("trim",c+Vector3(0,1.229,0),Vector3(.99,.056,.99),.018)
+		_details.color = IRON
+		_details.box("trim",c+Vector3(.21,.57,.509),Vector3(.254,.128,.017))
+		_details.color = Color(.86,.43,.044,.41)
+		_details.box("trim",c+Vector3(.21,.59,.519),Vector3(.228,.052,.006))
+		_details.color = Color(.78,.73,.58,.33)
+		for i in 3: _details.box("trim",c+Vector3(.21,.521+i*.014,.519),Vector3(.209-i*.042,.007,.006))
+		for z in [-.47,.47]:
+			for side in [-1,1]:
+				var v := c+Vector3(.47*side,.279,z)
+				_details.color = Color(.058,.081,.078,.59)
+				_details.cyl("trim",v,v+Vector3.UP*.95,.022,5,false)
 
 # The forks of each tree are fixed by the seed in tehrangen. Drape little curved
 # sprays on the twigs, rather than putting individual leaves in mid air.
@@ -2145,7 +2192,7 @@ func _foliage() -> void:
 	random.seed = 627
 	for i in 2:
 		var g := Geo.new()
-		var tips: Array = JSON.parse_string(FileAccess.get_file_as_string("res://assets/models/tehran/bough%d.json" % i))
+		var tips: Array = (load("res://assets/models/tehran/bough%d.tres" % i) as Resource).get_meta("twigs")
 		for tip in tips:
 			var root := Vector3(tip[0],tip[1],tip[2])
 			var d := Vector3(tip[3],tip[4],tip[5])
@@ -2154,10 +2201,10 @@ func _foliage() -> void:
 				axis.y = random.randf_range(-.75,.57) if j!=0 else d.y
 				axis = axis.normalized()
 				var span := axis.cross(Vector3.UP).normalized().rotated(axis,random.randf_range(-1.35,1.35))
-				var s := random.randf_range(.82,1.54)
+				var s := random.randf_range(.69,1.32)
 				var up := Vector3.UP
-				var n := (root-Vector3(0,3.15,0)).normalized().lerp(up,.39).normalized()
-				g.color = Color(1.,1.,.83)*random.randf_range(.45,1.17)
+				var n := (root-Vector3(0,3.15,0)).normalized().lerp(up,.58).normalized()
+				g.color = Color(1.,1.,.83)*random.randf_range(.65,1.22)
 				for k in 2:
 					var a := root+axis*s*(k*.5-.15)-up*(.064*k*k)
 					var b := root+axis*s*(k*.5+.35)-up*(.064*(k+1)*(k+1))
@@ -2166,3 +2213,90 @@ func _foliage() -> void:
 		var key := "tree%d"%i
 		_kit[key] = _kit[key].filter(func(part): return part[1]=="bark")
 		_kit[key].append([g.commit(_mat),"crown"])
+
+# Unbridged shortcuts for sprint jumps. The balconies are contiguous floor,
+# not nav links: droids take the nearby plank rather than walking off the edge.
+func _jump_lips() -> void:
+	var g := Geo.new()
+	for jump in [[30.,33.,18.45],[47.,49.5,28.63]]:
+		for i in 2:
+			var edge: float = jump[i]
+			var z: float = jump[2]
+			var side := 1. if i==0 else -1.
+			var lip := Vector3(edge+side*.09,9.6,z)
+			var size := Vector3(.88,.16,1.52)
+			g.bbox("coping",lip-Vector3.UP*.08,size,.022)
+			_shape(size,lip-Vector3.UP*.08)
+			_floor(Rect2(lip.x-.44,z-.76,.88,1.52),9.6)
+			for offset in [-.56,.56]:
+				var p := Vector3(edge,9.42,z+offset)
+				g.box("steel",p+Vector3.RIGHT*.23*side,Vector3(.48,.074,.09))
+				g.cyl("steel",p+Vector3.RIGHT*.41*side,p-Vector3.UP*.41,.042,6,false)
+			for j in 8:
+				g.color = Color(.83,.47,.034,.24) if j%2 else IRON
+				g.box("trim",lip+Vector3(.394*side,.003,(j-3.5)*.185),Vector3(.072,.006,.183),4)
+			g.color = Color.WHITE
+	_commit(g,"Cantilevers")
+
+# Courtyard services and the small glazed-brick niches for pots. Wall-bound
+# fragments (not walkable surfaces), joined into the same batch as drainpipes.
+func _niches() -> void:
+	for p in [Vector3(.31,0,41.82),Vector3(.31,0,17.32),Vector3(9.835,0,18.32),Vector3(9.835,0,13.75)]:
+		var n := Vector3.LEFT if p.x>5. else Vector3.RIGHT
+		var t := Vector3.UP.cross(n)
+		var ori := Basis(t,Vector3.UP,n)
+		var xf := Transform3D(ori,p)
+		# Recessed glazed mosaic inlay, brick arch, and offset cream border.
+		var g := _details
+		g.color = Color(.031,.12,.14,.51)
+		g.obox("trim",xf.translated_local(Vector3(0,1.45,.017)),Vector3(1.46,1.24,.053))
+		for side in [-1,1]:
+			g.color = SAND
+			g.obox("trim",xf.translated_local(Vector3(.812*side,1.42,.06)),Vector3(.17,1.4,.138))
+			g.color = IRON
+			g.obox("trim",xf.translated_local(Vector3(.812*side,2.09,.073)),Vector3(.22,.073,.171))
+		for j in 17:
+			var a0 := PI*j/17.
+			var a1 := PI*(j+1)/17.
+			var a := t*cos(a0)+Vector3.UP*sin(a0)
+			var b := t*cos(a1)+Vector3.UP*sin(a1)
+			var center: Vector3 = p+Vector3.UP*2.07+n*.044
+			g.color = Color(.023,.147,.184,.55)
+			g.tri("trim",center,center+a*.735,center+b*.735,n)
+			var u := center+n*.067
+			g.color = SAND*(.75+.22*sin(j*1.6))
+			g.quad("trim",u+a*.722,u+a*.897,u+b*.897,u+b*.722,n)
+			g.quad("trim",u+a*.722,u+b*.722,u+b*.722-n*.11,u+a*.722-n*.11,-a)
+			g.quad("trim",u+a*.897,u+b*.897,u+b*.897-n*.11,u+a*.897-n*.11,a)
+		for j in 9:
+			for k in 11:
+				var x := (j-4)*.157
+				var y := 1.+k*.156
+				if y>2. and Vector2(x,y-2.04).length()>.67: continue
+				var c: Vector3 = p+t*x+Vector3.UP*y+n*.053
+				var col := Color(.04,.28,.35,.63) if (j+k)%2 else Color(.57,.41,.18,.31)
+				for i in 8:
+					var axis := Vector3.UP.rotated(n,(PI/4)*i)
+					var side := axis.cross(n)
+					g.color = col
+					g.tri("trim",c+axis*.083,c+side*.022,c-side*.022,n)
+				g.color = Color(.02,.073,.138,.44)
+				g.quad("trim",c+t*.03+n*.002,c+Vector3.UP*.03+n*.002,c-t*.03+n*.002,c-Vector3.UP*.03+n*.002,n)
+		g.color = Color(.41,.36,.278,.18)
+		g.bbox("trim",Vector3(0,.827,.131),Vector3(1.95,.123,.34),.019,xf)
+		for j in [-1,0,1]:
+			var foot: Vector3 = p+t*j*.53+Vector3.UP*.887+n*.179
+			g.color = Color(.4,.112,.051,.16) if j else Color(.016,.182,.211,.56)
+			g.lathe("trim",foot,PackedVector2Array([Vector2(.095,0),Vector2(.14,.18),Vector2(.154,.19),Vector2(.154,.24),Vector2(.129,.24),Vector2(.129,.21)]),12)
+			_item("geranium",foot+Vector3.UP*.21,j*1.61,1.2,Color.WHITE,23.)
+		_local_lamp(p+n*.31+Vector3.UP*2.49,1.53,.39)
+	for p in [Vector3(.31,0,39.48),Vector3(.31,0,15.43),Vector3(9.84,0,16.14)]:
+		var n := Vector3.LEFT if p.x>5 else Vector3.RIGHT
+		_sconce(p+Vector3.UP*2.69,n)
+		_gas(p,n)
+	# Edge damp beneath the plaster coping. Don't cross any of the passages.
+	for span in [[.33,36.58,47.66],[.33,11.1,21.6],[9.76,12.,21.61],[9.76,37.2,47.6],[49.76,37.4,38.67],[63.6,36.7,47.74]]:
+		var n := ceili(span[2]-span[1])
+		for i in n:
+			var p := Vector3(span[0],.01,lerpf(span[1],span[2],(i+.5)/n))
+			_shadow(p,Vector3(.61,.24,1.36))
