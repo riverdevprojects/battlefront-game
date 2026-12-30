@@ -42,7 +42,7 @@ const BLOWBACK := [0.028, 0.03, 0.0, 0.032]
 const RACK := [0.065, 0.085, 0.075, 0.036]
 ## Where each forearm heads (from the wrist) toward an elbow that stays off screen.
 const ELBOW_R := [Vector3(0.08, -0.09, 0.3), Vector3(0.08, -0.09, 0.3), Vector3(0.08, -0.09, 0.3), Vector3(0.1, -0.12, 0.28)]
-const ELBOW_L := [Vector3(-0.22, -0.2, 0.17), Vector3(-0.22, -0.2, 0.17), Vector3(-0.22, -0.2, 0.2), Vector3(-0.17, -0.14, 0.25)]
+const ELBOW_L := [Vector3(-0.24, -0.2, 0.14), Vector3(-0.22, -0.2, 0.17), Vector3(-0.22, -0.2, 0.2), Vector3(-0.17, -0.14, 0.25)]
 const CURL_MAX := [1.45, 1.6, 1.2]
 const THUMB_MAX := [0.35, 0.65, 0.75]
 const L_CURL := [0.62, 0.55, 0.5, 0.8]
@@ -205,6 +205,8 @@ func _process(delta: float) -> void:
 	var i := current
 	var long := i < 3
 	var hip := Vector3(0.155, -0.152, -0.33) if long else Vector3(0.14, -0.15, -0.38)
+	if i == 0:
+		hip = Vector3(0.132, -0.128, -0.3)   # up and in, so both arms frame the carbine
 	if i == 2:
 		hip += Vector3(0.015, -0.02, -0.08)   # long eyepiece: keep it out of the face
 	var aim := Vector3(0, -SIGHT[i], -0.22 if long else -0.4)
@@ -464,7 +466,7 @@ func _build(i: int) -> Node3D:
 			d = Vector3(0, -cos(0.3), sin(0.3))
 			var top := Vector3(0, -0.07, 0.045) - d * 0.05
 			_r_rest.append(_grip(false, d, Vector3.RIGHT, top + d * 0.036))
-			_l_rest.append(_grip(true, Vector3(0.6, 0, 1), Vector3(-0.55, -0.85, 0), Vector3(0, 0.03, -0.25), 0.045, 0.07))
+			_l_rest.append(_grip(true, Vector3(0, -1, 0.05), Vector3(-1, 0, 0.25), Vector3(0, -0.05, -0.315), 0.037, 0.072))
 			_l_mag.append(_grip(true, Vector3.DOWN, Vector3(-1, 0, 0.3), Vector3(0, -0.07, -0.005), 0.03, 0.07))
 			_l_handle.append(_grip(true, Vector3.LEFT, Vector3(0, 0.45, -0.89), Vector3(-0.012, 0.0, 0.02), 0.02, 0.08))
 		1:

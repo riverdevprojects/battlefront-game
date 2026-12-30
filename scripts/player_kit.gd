@@ -74,10 +74,11 @@ static func material(name: String) -> StandardMaterial3D:
 		"gun_glass": [Color(0.1, 0.24, 0.28), 0.05, 0.7],
 		"gun_reticle": [Color(1.0, 0.12, 0.08), 0.5, 0.0],
 		"gun_brass": [Color(0.75, 0.57, 0.26), 0.35, 0.95],
-		"glove_fabric": [Color(0.2, 0.2, 0.21), 0.92, 0.0],
+		"glove_fabric": [Color(0.21, 0.2, 0.155), 0.92, 0.0],
 		"glove_leather": [Color(0.085, 0.08, 0.078), 0.86, 0.0],
 		"glove_armor": [Color(0.095, 0.098, 0.105), 0.5, 0.25],
-		"sleeve": [Color(0.155, 0.17, 0.155), 0.95, 0.0],
+		"sleeve": [Color(0.95, 0.95, 0.95), 0.95, 0.0],
+		"sleeve_trim": [Color(0.17, 0.18, 0.13), 0.95, 0.0],
 		"strap": [Color(0.075, 0.073, 0.07), 0.85, 0.0],
 		"screen": [Color(0.09, 0.06, 0.045), 0.15, 0.0],
 	}.get(name, [Color.MAGENTA, 0.5, 0.0])
@@ -99,8 +100,9 @@ static func material(name: String) -> StandardMaterial3D:
 			m.roughness = minf(1.0, spec[1] * 1.6)
 			m.uv1_triplanar = true
 			m.uv1_scale = Vector3.ONE * 5.0
-		"glove_fabric", "sleeve", "strap":
-			var fine := 16.0 if name != "sleeve" else 13.0
+		"glove_fabric", "sleeve", "sleeve_trim", "strap":
+			var fine := 16.0 if not name.begins_with("sleeve") else 13.0
+			m.vertex_color_use_as_albedo = name == "sleeve"   # the camouflage
 			m.normal_scale = 0.7
 			m.albedo_texture = _tex("fabric_color")
 			m.albedo_color = (spec[0] as Color) * 1.25

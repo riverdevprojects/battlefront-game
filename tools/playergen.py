@@ -14,6 +14,7 @@ from pathlib import Path
 import bpy  # must come first: it provides bmesh and mathutils
 import bmesh
 from mathutils import Matrix, Vector, noise
+from mathutils.bvhtree import BVHTree
 
 SRC, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 OUT.mkdir(parents=True, exist_ok=True)
@@ -53,6 +54,7 @@ def mats():
         "glove_leather": material("glove_leather", (0.018, 0.016, 0.015), 0.6),
         "glove_armor": material("glove_armor", (0.014, 0.014, 0.016), 0.45, 0.2),
         "sleeve": material("sleeve", (0.045, 0.052, 0.05), 0.95),
+        "sleeve_trim": material("sleeve_trim", (0.04, 0.045, 0.035), 0.95),
         "strap": material("strap", (0.012, 0.012, 0.012), 0.85),
         "screen": material("screen", (0.9, 0.35, 0.08), 0.3, 0.0, 0.7),
     }
@@ -311,8 +313,12 @@ def carbine():
         for z in (-0.19, -0.425):
             body.cyl("gun_steel", (s * 0.0262, y - 0.008, z), 0.0034, 0.003, axis="x", segs=14, bore=0.0016)
     rail(body, 0.0575, -0.432, 0.048)
-    # Hand stop under the fore-end.
-    body.side("gun_polymer", [(-0.4, 0.006), (-0.362, 0.006), (-0.372, -0.018), (-0.386, -0.02)], 0.018, bevel=0.004)
+    # Vertical fore-grip: it keeps the support hand out in the open, below the handguard.
+    body.box("gun_metal", (0, 0.001, -0.315), (0.024, 0.008, 0.052), bevel=0.0018)
+    body.side("gun_polymer", [(-0.334, -0.002), (-0.298, -0.002), (-0.294, -0.098), (-0.3, -0.106),
+                              (-0.33, -0.106), (-0.336, -0.098)], 0.027, bevel=0.0095)
+    for k in range(6):
+        body.cyl("gun_rubber", (0, -0.026 - k * 0.0135, -0.315), 0.0145, 0.004, axis="y", segs=24, bevel=0.0008)
     # Barrel, gas block and a ported muzzle brake.
     body.cyl("gun_steel", (0, 0.018, -0.5), 0.0082, 0.14)
     body.cyl("gun_metal", (0, 0.018, -0.455), 0.0115, 0.024)
@@ -415,7 +421,8 @@ def carbine():
 def export(path, skins=False):
     bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", export_yup=True,
                               export_skins=skins, export_animations=False, export_apply=False,
-                              export_materials="EXPORT", export_image_format="NONE")
+                              export_materials="EXPORT", export_image_format="NONE",
+                              export_vertex_color="ACTIVE")
 
 
 # --- the other three guns ------------------------------------------------------------------
@@ -640,6 +647,58 @@ def read_base():
     return verts, faces
 
 
+def guards(glove, m, heads, tails, order):
+    """Knuckle shells, finger plates and a back-of-hand plate, sat on the glove's surface."""
+    surface = BVHTree.FromPolygons([v.co.copy() for v in glove.data.vertices],
+                                   [list(p.vertices) for p in glove.data.polygons])
+
+    def top(p):
+        hit = surface.ray_cast(B((p.x, p.y + 0.05, p.z)), B((0, -1, 0)), 0.09)[0]
+        return hit.z if hit else p.y + 0.008   # Blender Z is game Y
+
+    made = []
+
+    def shell(bone, centre, direction, width, thick, length, mat, sink=0.35):
+        d = Vector((direction.x, direction.y, direction.z)).normalized()
+        side = d.cross(Vector((0, 1, 0))).normalized()
+        up = side.cross(d).normalized()
+        base = Vector((centre.x, top(centre) - thick * sink, centre.z))
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=1.0)
+        bmesh.ops.subdivide_edges(bm, edges=bm.edges, cuts=5, use_grid_fill=True)
+        for v in bm.verts:
+            u = v.co.copy() * 2.0
+            # Rounded-rectangle outline with a domed top.
+            r = Vector((u.x, u.y, u.z)).normalized()
+            q = u.lerp(r * 1.25, 0.42)
+            dome = max(0.0, q.z) * (1.0 - 0.35 * q.x * q.x)
+            g = base + side * (q.x * width / 2) + d * (q.y * length / 2) + up * (dome * thick + min(0.0, q.z) * thick * 0.4)
+            v.co = B(g)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        ob = link("guard", bm, [m[mat]])
+        ob.vertex_groups.new(name=bone).add(range(len(ob.data.vertices)), 1.0, "REPLACE")
+        made.append(ob)
+
+    for f in range(4):
+        k = heads["f%d_0" % f]
+        d = tails["f%d_0" % f] - k
+        shell("hand", k + Vector((0, 0, 0.003)), d, 0.0150, 0.0055, 0.019, "glove_armor")
+        for seg, w, l in [(0, 0.0115, 0.45), (1, 0.0105, 0.6)]:
+            a, b = heads["f%d_%d" % (f, seg)], tails["f%d_%d" % (f, seg)]
+            shell("f%d_%d" % (f, seg), a.lerp(b, 0.58 if seg == 0 else 0.45), b - a, w, 0.0028, (b - a).length * l, "glove_leather")
+    for x, bone in [(-0.011, "hand"), (0.012, "hand")]:
+        shell(bone, Vector((x, 0.0, -0.045)), Vector((x * 0.6, 0, -1)), 0.017, 0.0022, 0.040, "glove_leather")
+    shell("hand", Vector((0.0, 0.0, -0.014)), Vector((0, 0, -1)), 0.046, 0.0035, 0.015, "strap")
+    a, b = heads["t2"], tails["t2"]
+    shell("t1", heads["t1"].lerp(tails["t1"], 0.5), tails["t1"] - heads["t1"], 0.012, 0.0028, 0.018, "glove_leather")
+
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in made + [glove]:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = glove
+    bpy.ops.object.join()
+
+
 def hand():
     reset()
     m = mats()
@@ -743,41 +802,11 @@ def hand():
             f.material_index = 3
     cube_uv(bm)
 
-    # Armour is moulded into the glove: raised patches that follow the hand's own surface.
-    pads = []   # (centre, half length, half width, direction, rise)
-    for f in range(4):
-        k = heads["f%d_0" % f]
-        pads.append((k, 0.0095, 0.0075, (tails["f%d_0" % f] - k).normalized(), 0.0022))
-        a, b = heads["f%d_1" % f], tails["f%d_1" % f]
-        pads.append((a.lerp(b, 0.45), (b - a).length * 0.34, 0.006, (b - a).normalized(), 0.0012))
-    pads.append((Vector((0.006, 0.0, -0.05)), 0.02, 0.024, Vector((0, 0, -1)), 0.0016))
-
-    def pad_at(co, normal):
-        g = Vector((co.x, co.z, -co.y))
-        if normal.z < 0.35:     # Blender +Z is the back of the hand
-            return 0.0
-        for c, hl, hw, d, rise in pads:
-            off = g - c
-            along = off.dot(d)
-            side = off - d * along
-            side.y = 0.0
-            if abs(off.y) < 0.022 and (along / hl) ** 4 + (side.length / hw) ** 4 < 1.0:
-                return rise
-        return 0.0
-
-    bm.normal_update()
-    bm.verts.ensure_lookup_table()
-    raise_by = [pad_at(v.co, v.normal) for v in bm.verts]
-    armour = [f for f in bm.faces if sum(1 for v in f.verts if raise_by[v.index] > 0) >= 3]
-    for f in armour:
-        f.material_index = 2
-    for v, r in zip(bm.verts, raise_by):
-        if r > 0:
-            v.co += v.normal * r
     bm.to_mesh(ob.data)
     bm.free()
     for p in ob.data.polygons:
         p.use_smooth = True
+    guards(ob, m, heads, tails, order)
 
     arm = bpy.data.armatures.new("rig")
     rig = bpy.data.objects.new("rig", arm)
@@ -804,38 +833,108 @@ def hand():
 
 # --- sleeves -----------------------------------------------------------------------------
 
+def sleeve_radius(t):
+    return 0.033 + 0.034 * min(1.0, t * 1.4) ** 0.9
+
+
+CAMO = [(0.066, 0.072, 0.042), (0.125, 0.112, 0.066), (0.058, 0.044, 0.026), (0.200, 0.178, 0.115)]
+
+
+def camo(p, seed):
+    """Broken multi-tone camouflage, as vertex colour so it has no seams or tiling."""
+    def n(scale, off):
+        q = Vector((p.x * scale, p.y * scale, p.z * scale * 0.7)) + Vector((off + seed, off * 1.7, off * 0.3))
+        return noise.noise(q) + 0.5 * noise.noise(q * 2.3)
+
+    c = CAMO[0]
+    if n(22, 1.0) > 0.02:
+        c = CAMO[1]
+    if n(27, 7.0) > 0.3:
+        c = CAMO[2]
+    if n(46, 13.0) > 0.42:
+        c = CAMO[3]
+    return (*c, 1.0)
+
+
+def folded_tube(mat, left):
+    """The sleeve is cloth: cut too long, then pushed up the forearm so it really folds."""
+    length, n_a, n_z, stretch = 0.47, 72, 110, 1.24
+    seed = 7.3 if left else 0.0
+
+    def tube(name, k, ln, na, nz, jitter):
+        bm = bmesh.new()
+        rings = []
+        for j in range(nz + 1):
+            t = j / nz
+            ring = []
+            for i in range(na):
+                a = math.tau * i / na
+                q = sleeve_radius(t) * k * (1 + jitter * noise.noise(Vector((math.cos(a) * 2 + seed, math.sin(a) * 2, t * 9))))
+                ring.append(bm.verts.new((math.cos(a) * q, math.sin(a) * q * 0.84, t * ln)))
+            rings.append(ring)
+        for j in range(nz):
+            for i in range(na):
+                bm.faces.new((rings[j][i], rings[j][(i + 1) % na], rings[j + 1][(i + 1) % na], rings[j + 1][i]))
+        return link(name, bm, [])
+
+    core = tube("core", 0.86, length, 32, 40, 0.0)
+    core.modifiers.new("c", "COLLISION")
+    core.collision.thickness_outer = 0.0015
+    cloth = tube("cloth", 1.07, length * stretch, n_a, n_z, 0.025)
+    pin = cloth.vertex_groups.new(name="pin")
+    pin.add([i for i in range(len(cloth.data.vertices)) if i // n_a in (0, 1, n_z - 1, n_z)], 1.0, "REPLACE")
+    cloth.shape_key_add(name="Basis")
+    key = cloth.shape_key_add(name="pushed")
+    for i, v in enumerate(cloth.data.vertices):
+        x, y, z = v.co.x, v.co.y / 0.84, v.co.z / stretch
+        if i // n_a >= n_z - 1:   # a little twist, so creases run at a slant
+            x, y = x * math.cos(0.35) - y * math.sin(0.35), x * math.sin(0.35) + y * math.cos(0.35)
+        key.data[i].co = Vector((x, y * 0.84, z))
+    for value, frame in [(0, 1), (1, 40)]:
+        key.value = value
+        key.keyframe_insert("value", frame=frame)
+    mod = cloth.modifiers.new("cloth", "CLOTH")
+    st = mod.settings
+    st.vertex_group_mass = "pin"
+    st.quality, st.mass = 8, 0.15
+    st.tension_stiffness = st.compression_stiffness = 25
+    st.shear_stiffness, st.bending_stiffness = 8, 0.08
+    st.effector_weights.gravity = 0.15
+    mod.collision_settings.distance_min = 0.0015
+    mod.collision_settings.use_self_collision = True
+    mod.collision_settings.self_distance_min = 0.0015
+    scene = bpy.context.scene
+    scene.frame_start, scene.frame_end = 1, 60
+    mod.point_cache.frame_start, mod.point_cache.frame_end = 1, 60
+    for f in range(1, 61):
+        scene.frame_set(f)
+    result = cloth.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    points = [v.co.copy() for v in result.data.vertices]
+    faces = [list(p.vertices) for p in cloth.data.polygons]
+    for o in (core, cloth):
+        bpy.data.objects.remove(o)
+    bm = bmesh.new()
+    verts = [bm.verts.new(B((p.x, p.y, 0.016 + p.z))) for p in points]
+    for f in faces:
+        bm.faces.new([verts[i] for i in f])
+    # Keep the big folds, lose the crumbs.
+    for _ in range(3):
+        bmesh.ops.smooth_vert(bm, verts=[v for v in bm.verts if not v.is_boundary], factor=0.55,
+                              use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    cube_uv(bm)
+    ob = link("sleeve", bm, [mat])
+    colours = ob.data.color_attributes.new("col", "FLOAT_COLOR", "POINT")
+    for i, p in enumerate(points):
+        colours.data[i].color = camo(p, seed)
+    ob.data.color_attributes.active_color = colours
+
+
 def sleeve(name, left):
     """Cuff and folded sleeve from the wrist (origin) back toward the elbow (+Z)."""
     reset()
     m = mats()
-    bm = bmesh.new()
-    n_a, n_z = 56, 90
-    rings = []
-    for j in range(n_z + 1):
-        t = j / n_z
-        z = 0.016 + t * 0.47
-        r = 0.033 + 0.034 * min(1.0, t * 1.4) ** 0.9
-        ring = []
-        for i in range(n_a):
-            a = math.tau * i / n_a
-            folds = 0.0
-            if z > 0.05:
-                p = Vector((math.cos(a) * 2.2, math.sin(a) * 2.2, z * 26 + (7 if left else 0)))
-                folds = noise.noise(p) * 0.0052
-                # Sharp creases that wrap diagonally, bunched at the cuff and near the elbow.
-                bunch = math.exp(-((z - 0.075) / 0.035) ** 2) + 0.8 * math.exp(-((z - 0.3) / 0.07) ** 2)
-                wave = math.sin(z * 230 + math.sin(a * 2 + z * 17) * 2.4 + a)
-                folds += bunch * 0.0036 * (abs(wave) ** 0.6 * (1 if wave > 0 else -1))
-            rr = r + folds
-            ring.append(bm.verts.new(B((math.cos(a) * rr, math.sin(a) * rr * 0.82, z))))
-        rings.append(ring)
-    for j in range(n_z):
-        for i in range(n_a):
-            f = bm.faces.new((rings[j][i], rings[j][(i + 1) % n_a], rings[j + 1][(i + 1) % n_a], rings[j + 1][i]))
-            f.material_index = 0
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    cube_uv(bm)
-    link("sleeve", bm, [m["sleeve"]])
+    folded_tube(m["sleeve"], left)
     p = Part("trim")
     oval = []
 
@@ -854,14 +953,13 @@ def sleeve(name, left):
     band("glove_fabric", 0.026, 0.0345, 0.0285, 0.05, 0.006)
     band("strap", 0.022, 0.0368, 0.0308, 0.016)
     p.box("glove_armor", (0.012, 0.031, 0.022), (0.018, 0.005, 0.02), bevel=0.0018)
-    band("sleeve", 0.058, 0.0405, 0.0338, 0.022, 0.008)
+    band("sleeve_trim", 0.058, 0.0405, 0.0338, 0.022, 0.008)
+    # A cuff tab, and on the support arm a plain field watch.
+    p.box("strap", (0.0, 0.034, 0.066), (0.022, 0.003, 0.018), bevel=0.0012)
     if left:
-        band("strap", 0.135, 0.0505, 0.0428, 0.024)
-        p.box("glove_armor", (0, -0.047, 0.135), (0.034, 0.011, 0.036), bevel=0.0035)
-        p.box("screen", (0, -0.053, 0.135), (0.022, 0.0012, 0.022), bevel=0.0003)
-    else:
-        p.box("sleeve", (0, 0.043, 0.19), (0.044, 0.006, 0.07), bevel=0.0028)
-        p.box("strap", (0, 0.046, 0.168), (0.046, 0.003, 0.012), bevel=0.001)
+        band("strap", 0.105, 0.0485, 0.041, 0.017)
+        p.cyl("gun_metal", (-0.049, 0.0, 0.105), 0.0155, 0.008, axis="x", segs=28, bevel=0.0012)
+        p.cyl("gun_glass", (-0.0536, 0.0, 0.105), 0.012, 0.0016, axis="x", segs=28, bevel=0.0003)
     p.done()
     export(OUT / (name + ".glb"))
 
