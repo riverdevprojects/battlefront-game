@@ -36,8 +36,20 @@ func material(node_name: String, tint := Color.WHITE) -> Material:
 	var key := "%s|%s" % [kind, tint.to_html()]
 	if _mats.has(key):
 		return _mats[key]
+	if kind == "ashlar":
+		var ashlar := ShaderMaterial.new()
+		ashlar.shader = preload("res://scripts/ashlar.gdshader")
+		ashlar.set_shader_parameter("grain", load("res://assets/textures/rockface_color.jpg"))
+		ashlar.set_shader_parameter("relief", load("res://assets/textures/rockface_normal.jpg"))
+		ashlar.set_shader_parameter("tint", tint)
+		_mats[key] = ashlar
+		return ashlar
 	var m: StandardMaterial3D
 	match kind:
+		"carved":
+			m = (Fx.pbr("rockface", tint, 0.7, 0.97) as StandardMaterial3D).duplicate()
+			m.vertex_color_use_as_albedo = true
+			m.normal_scale = 0.82
 		"stone", "dark":
 			m = (Fx.pbr("rock", tint, 0.55, 0.62) as StandardMaterial3D).duplicate()
 			m.vertex_color_use_as_albedo = true
