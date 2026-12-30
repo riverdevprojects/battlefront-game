@@ -42,6 +42,16 @@ func material(node_name: String, tint := Color.WHITE) -> Material:
 			m = (Fx.pbr("rock", tint, 0.55, 0.62) as StandardMaterial3D).duplicate()
 			m.vertex_color_use_as_albedo = true
 			m.normal_scale = 1.0
+		"ruin":
+			# Broken stonework from tools/ruingen.py: plain rock grain, colour per stone in the vertices.
+			m = (Fx.pbr("rockface", tint, 1.1, 0.9) as StandardMaterial3D).duplicate()
+			m.vertex_color_use_as_albedo = true
+			m.normal_scale = 1.8
+		"rubble":
+			# Big masses faced with small rubble stones (scanned ruin wall).
+			m = (Fx.pbr("ruin", tint, 0.42, 0.6) as StandardMaterial3D).duplicate()
+			m.vertex_color_use_as_albedo = true
+			m.normal_scale = 1.5
 		"floor":
 			m = (Fx.pbr("rock", tint, 0.7, 0.42) as StandardMaterial3D).duplicate()
 			m.vertex_color_use_as_albedo = true

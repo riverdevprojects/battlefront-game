@@ -3,16 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bftix50knc2df"
-path.s3tc="res://.godot/imported/block_normal.jpg-5e9f468a9a8c704470753180dc2649dd.s3tc.ctex"
+path.etc2="res://.godot/imported/block_normal.jpg-5e9f468a9a8c704470753180dc2649dd.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/block_normal.jpg"
-dest_files=["res://.godot/imported/block_normal.jpg-5e9f468a9a8c704470753180dc2649dd.s3tc.ctex"]
+dest_files=["res://.godot/imported/block_normal.jpg-5e9f468a9a8c704470753180dc2649dd.etc2.ctex"]
 
 [params]
 

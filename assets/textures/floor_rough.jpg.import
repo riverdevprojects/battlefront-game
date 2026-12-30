@@ -3,16 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dldra085itiop"
-path.s3tc="res://.godot/imported/floor_rough.jpg-585f28810097ec54ed25cf620fde7b5d.s3tc.ctex"
+path.etc2="res://.godot/imported/floor_rough.jpg-585f28810097ec54ed25cf620fde7b5d.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/floor_rough.jpg"
-dest_files=["res://.godot/imported/floor_rough.jpg-585f28810097ec54ed25cf620fde7b5d.s3tc.ctex"]
+dest_files=["res://.godot/imported/floor_rough.jpg-585f28810097ec54ed25cf620fde7b5d.etc2.ctex"]
 
 [params]
 

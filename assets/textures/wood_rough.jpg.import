@@ -3,16 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dnggv8q7f4jwr"
-path.s3tc="res://.godot/imported/wood_rough.jpg-6496ea5f4b741387dff6b4fb5c95d61f.s3tc.ctex"
+path.etc2="res://.godot/imported/wood_rough.jpg-6496ea5f4b741387dff6b4fb5c95d61f.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/wood_rough.jpg"
-dest_files=["res://.godot/imported/wood_rough.jpg-6496ea5f4b741387dff6b4fb5c95d61f.s3tc.ctex"]
+dest_files=["res://.godot/imported/wood_rough.jpg-6496ea5f4b741387dff6b4fb5c95d61f.etc2.ctex"]
 
 [params]
 

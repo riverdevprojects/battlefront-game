@@ -3,16 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://6a00ix8r5ndw"
-path.s3tc="res://.godot/imported/stone_color.jpg-f7526d90028c6ab2b17a675daeb3368f.s3tc.ctex"
+path.etc2="res://.godot/imported/stone_color.jpg-f7526d90028c6ab2b17a675daeb3368f.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/stone_color.jpg"
-dest_files=["res://.godot/imported/stone_color.jpg-f7526d90028c6ab2b17a675daeb3368f.s3tc.ctex"]
+dest_files=["res://.godot/imported/stone_color.jpg-f7526d90028c6ab2b17a675daeb3368f.etc2.ctex"]
 
 [params]
 

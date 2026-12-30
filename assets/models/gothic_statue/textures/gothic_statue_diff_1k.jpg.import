@@ -3,16 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://8hg3yr80c70g"
-path.s3tc="res://.godot/imported/gothic_statue_diff_1k.jpg-dce099a210c6f755bbfcd4dbbe23eb74.s3tc.ctex"
+path.etc2="res://.godot/imported/gothic_statue_diff_1k.jpg-dce099a210c6f755bbfcd4dbbe23eb74.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/models/gothic_statue/textures/gothic_statue_diff_1k.jpg"
-dest_files=["res://.godot/imported/gothic_statue_diff_1k.jpg-dce099a210c6f755bbfcd4dbbe23eb74.s3tc.ctex"]
+dest_files=["res://.godot/imported/gothic_statue_diff_1k.jpg-dce099a210c6f755bbfcd4dbbe23eb74.etc2.ctex"]
 
 [params]
 

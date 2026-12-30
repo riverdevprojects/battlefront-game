@@ -3,16 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bpuqy6rnbepoh"
-path.s3tc="res://.godot/imported/large_castle_door_diff_1k.jpg-94c1417b616840404f1eae8de6a6dd12.s3tc.ctex"
+path.etc2="res://.godot/imported/large_castle_door_diff_1k.jpg-94c1417b616840404f1eae8de6a6dd12.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/models/large_castle_door/textures/large_castle_door_diff_1k.jpg"
-dest_files=["res://.godot/imported/large_castle_door_diff_1k.jpg-94c1417b616840404f1eae8de6a6dd12.s3tc.ctex"]
+dest_files=["res://.godot/imported/large_castle_door_diff_1k.jpg-94c1417b616840404f1eae8de6a6dd12.etc2.ctex"]
 
 [params]
 

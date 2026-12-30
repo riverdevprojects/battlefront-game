@@ -100,10 +100,13 @@ void fragment() {
 """
 
 const Stonework := preload("res://scripts/stonework.gd")
+const RuinShapes := preload("res://scripts/ruin_shapes.gd")
+const RUIN_TINT := Color(0.6, 0.62, 0.64)
 
 var rng := RandomNumberGenerator.new()
 var stonework: RefCounted
 var _flames: Array = []
+var _tops: Array[Vector3] = []  # broken wall tops, for weeds
 
 func build() -> void:
 	screen_fx = false
@@ -142,14 +145,25 @@ func _rock_mat(tint: Color, rough := 0.5) -> StandardMaterial3D:
 func _cool(tint: Color) -> Color:
 	return Color(1, 1, 1) if tint == STONE_MID else Color(0.66, 0.69, 0.74)
 
-## A solid stone block. `walk` adds it to the droids' path map.
-func _stone(size: Vector3, pos: Vector3, tint := STONE_MID, solid := true, walk := true, tex := "block") -> void:
-	if size.y >= 1.8 and maxf(size.x, size.z) >= 1.8:
-		stonework.wall(self, size, pos, _cool(tint))
-	else:
-		stonework.blocks(self, size, pos, _rock_mat(tint.lightened(0.12), 0.55))
-	if solid:
-		_collide(size, pos, walk and pos.y - size.y * 0.5 < 1.0)
+## A piece from tools/ruingen.py (assets/models/arch/ruins.glb), with its collision boxes.
+## Turns are about the upright axis in whole quarter turns, so the boxes stay axis-aligned.
+func _piece(mesh_name: String, at: Vector3, yaw_deg := 0.0, shape := "", tint := RUIN_TINT) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), at)
+	stonework.put(self, "ruins", "ruin_" + mesh_name, xf, tint)
+	var turned := absf(sin(deg_to_rad(yaw_deg))) > 0.7
+	for b in RuinShapes.BOXES.get(shape, []):
+		var size := Vector3(b[3], b[4], b[5])
+		if turned:
+			size = Vector3(size.z, size.y, size.x)
+		var centre: Vector3 = xf * Vector3(b[0], b[1], b[2])
+		_collide(size, centre, centre.y - size.y * 0.5 < 1.0)
+
+## A ruined wall piece along local +x from `at`.
+func _ruin_wall(name: String, at: Vector3, yaw_deg := 0.0) -> void:
+	_piece("wall_" + name, at, yaw_deg, "wall_" + name)
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), at)
+	for t in RuinShapes.TOPS.get("wall_" + name, []):
+		_tops.append(xf * Vector3(t[0], t[1], t[2]))
 
 ## Scans too heavy to draw as they come; tools/lighten.gd makes the light copies.
 const LIGHT := ["mountainside", "namaqualand_cliff_01", "root_cluster_01"]
@@ -318,10 +332,10 @@ func _floor_and_water() -> void:
 		water.position = w[1]
 		water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(water)
-	# Stone kerb round the pool, with gaps to wade through.
+	# Broken kerb round the pool, with gaps to wade through.
 	for z in [7.0, 12.0, 17.0, 22.0]:
 		for x in [8.35, 23.65]:
-			_stone(Vector3(0.4, 0.16, 3.2), Vector3(x, 0.08, z), STONE_DARK, false)
+			_piece("kerb_%d" % (int(z + x) % 2), Vector3(x, 0.0, z), 0.0 if x < 16 else 180.0)
 
 ## Castle walls round the whole court, with towers, cliffs behind and water pouring over.
 func _cliffs() -> void:
@@ -380,10 +394,10 @@ func _facade() -> void:
 	_lamp(Vector3(21.2, 8.0, 5.0), Color(0.55, 0.8, 0.9), 1.4, 6.0)
 	for x in [7.0, 25.0]:
 		_scan("lion_head", Vector3(x, 0.9, 4.5), 0.0, 4.0, _rock_mat(STONE_MID))
-		stonework.put(self, "blocks", "stone_pedestal", Transform3D(Basis.from_scale(Vector3(2.2, 0.9, 2.0)), Vector3(x, 0.0, 4.4)), Color(0.7, 0.74, 0.78))
+		_piece("ped_lion", Vector3(x, 0.0, 4.4), 0.0 if x < 16 else 180.0)
 		_collide(Vector3(1.6, 0.9, 1.4), Vector3(x, 0.45, 4.4))
 	for x in [11.6, 20.4]:
-		stonework.put(self, "blocks", "stone_pedestal", Transform3D(Basis.from_scale(Vector3(1.5, 0.8, 1.5)), Vector3(x, 0.0, 4.9)), Color(0.7, 0.74, 0.78))
+		_piece("ped_statue", Vector3(x, 0.0, 4.9), 90.0 if x < 16 else -90.0)
 		_scan("gothic_statue", Vector3(x, 2.5, 4.9), 0.0, 1.7, _rock_mat(Color(0.55, 0.62, 0.60), 0.45))
 		_collide(Vector3(1.1, 2.6, 1.1), Vector3(x, 1.3, 4.9))
 	for f in [[8.1, 4.3, 0.9, 5.6], [21.8, 3.2, 1.0, 9.6], [13.4, 2.6, 1.0, 9.6], [6.0, 3.0, 1.4, 8.0], [26.8, 3.0, 2.0, 8.5]]:
@@ -477,41 +491,25 @@ func _temple_wall(a: Vector2, b: Vector2, kind: String, surface: String, cuts: A
 	walls.append(w)
 
 func _column(x: float, z: float, h: float) -> void:
-	var kind := "stone_column_full" if h > 4.0 else ("stone_column_broken_a" if h > 2.0 else "stone_column_broken_b")
-	stonework.put(self, "columns", kind, Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(x, 0, z)), Color(0.8, 0.84, 0.88))
+	var kind := ("col_full_a" if int(z) % 2 else "col_full_b") if h > 4.0 else ("col_broken_a" if h > 2.0 else "col_broken_b")
+	_piece(kind, Vector3(x, 0, z), float(rng.randi() % 4) * 90.0)
 	_collide(Vector3(0.95, h, 0.95), Vector3(x, h * 0.5, z))
-
-## A broken wall of loose blocks: cover, and the frame on the left of the first view.
-func _ruin(from: Vector3, step: Vector3, heights: Array) -> void:
-	for i in heights.size():
-		var base := from + step * i
-		var y := 0.0
-		var row := 0
-		while y < heights[i] - 0.05:
-			var h := 0.38
-			var jitter := Vector3(rng.randf_range(-0.04, 0.04), 0, rng.randf_range(-0.04, 0.04))
-			var along := 0.62 if row % 2 == 0 else 0.55
-			var size := Vector3(along, h - 0.02, 0.55) if absf(step.x) > absf(step.z) else Vector3(0.55, h - 0.02, along)
-			# Knock a few blocks off the top so the edge reads as broken.
-			if y + h * 2.0 >= heights[i] and rng.randf() < 0.3:
-				y += h
-				continue
-			stonework.blocks(self, size * 1.04, base + jitter + Vector3(0, y + h * 0.5, 0), _rock_mat(Color(0.60, 0.63, 0.64).darkened(snappedf(rng.randf() * 0.3, 0.1)), 0.55))
-			y += h
-			row += 1
-		var cs := Vector3(0.62, heights[i], 0.55) if absf(step.x) > absf(step.z) else Vector3(0.55, heights[i], 0.62)
-		_collide(cs, base + Vector3(0, heights[i] * 0.5, 0))
 
 func _courtyard() -> void:
 	# Gate ruins between the start and the court, open in the middle.
-	_ruin(Vector3(9.0, 0, 27.0), Vector3(0.6, 0, 0), [1.2, 1.9, 2.3, 3.0, 3.4, 3.8, 3.4, 3.0, 2.7, 1.5, 0.8])
-	_ruin(Vector3(19.4, 0, 26.4), Vector3(0.6, 0, 0), [0.8, 1.2, 1.2, 2.3, 2.7, 1.9, 1.1])
+	_ruin_wall("gate_left", Vector3(8.4, 0, 27.0))
+	_ruin_wall("gate_right", Vector3(19.4, 0, 26.4))
+	# Stone that came off them.
+	_piece("rubble_0", Vector3(10.2, 0, 28.3), 90.0)
+	_piece("rubble_2", Vector3(12.4, 0, 25.6), 0.0)
+	_piece("rubble_1", Vector3(22.6, 0, 25.2), 180.0)
+	_piece("rubble_3", Vector3(14.6, 0, 28.0), 0.0)
 	for z in [8.0, 13.0, 18.0, 23.0]:
 		_column(9.8, z, 5.4 if z < 20.0 else 2.2)
 		_column(22.2, z, 5.4 if z != 18.0 else 1.9)
-	_ruin(Vector3(12.0, 0, 20.5), Vector3(0.6, 0, 0), [0.8, 1.1, 1.1, 0.8])
-	_ruin(Vector3(18.6, 0, 13.0), Vector3(0.6, 0, 0), [1.1, 1.5, 1.1])
-	_ruin(Vector3(13.6, 0, 11.0), Vector3(0, 0, 0.6), [0.8, 1.1, 0.8])
+	_ruin_wall("low_a", Vector3(11.7, 0, 20.5))
+	_ruin_wall("low_b", Vector3(18.3, 0, 13.0))
+	_ruin_wall("low_c", Vector3(13.6, 0, 10.7), -90.0)
 	# Lanterns on the columns, warm against the storm.
 	for p in [Vector3(10.35, 2.6, 8.0), Vector3(21.65, 2.6, 8.0), Vector3(10.35, 2.6, 18.0), Vector3(21.65, 2.6, 13.0), Vector3(21.65, 2.6, 23.0)]:
 		var out := 1.0 if p.x < 16 else -1.0
@@ -520,7 +518,7 @@ func _courtyard() -> void:
 		stonework.put(self, "props", "glow_lantern", lx, EMBER, false)
 		_lamp(p + Vector3(0.25 if p.x < 16 else -0.25, 0, 0.2), EMBER, 1.5, 6.0)
 	# A fallen column lying in the water.
-	stonework.put(self, "columns", "stone_column_fallen", Transform3D(Basis(Vector3.UP, deg_to_rad(24.0)), Vector3(18.6, -0.08, 19.0)), Color(0.8, 0.84, 0.88))
+	stonework.put(self, "ruins", "ruin_col_fallen", Transform3D(Basis(Vector3.UP, deg_to_rad(24.0)), Vector3(18.6, -0.08, 19.0)), RUIN_TINT)
 	_collide(Vector3(3.2, 0.75, 1.3), Vector3(18.6, 0.38, 19.0))
 	for p in [Vector3(4.0, 0, 27.0), Vector3(28.0, 0, 27.5)]:
 		_scan("Barrel_01", p, 0.0, 1.3)
@@ -577,7 +575,20 @@ func _greenery() -> void:
 				# Ledges: the first tier's roof behind the cornice.
 				at = Vector3(rng.randf_range(4.5, 27.5), 6.0, rng.randf_range(2.6, 3.6))
 		moss.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(0.8, 1.6), 1.0, rng.randf_range(0.8, 1.6))), at))
+	# Weeds and moss in the broken tops of the ruins.
+	var top_moss: Array = []
+	var top_grass: Array = []
+	var top_fern: Array = []
+	for i in _tops.size():
+		var t: Vector3 = _tops[i]
+		top_moss.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(0.4, 0.7), 1.0, rng.randf_range(0.4, 0.7))), t))
+		if i % 2 == 0:
+			top_grass.append(_xf(t, rng.randf() * TAU, rng.randf_range(0.5, 1.0)))
+		if i % 5 == 1:
+			top_fern.append(_xf(t, rng.randf() * TAU, rng.randf_range(0.5, 0.8)))
+	moss.append_array(top_moss)
 	_plants("leaf_moss", moss)
+	_plants("leaf_fern_b", top_fern)
 	var tufts: Array = []
 	for i in 160:
 		var at := Vector3(rng.randf_range(1.0, 31.0), 0.02, rng.randf_range(4.5, 31.0))
@@ -586,6 +597,7 @@ func _greenery() -> void:
 		elif absf(at.x - 16.0) < 7.5 and at.z < 26.0:
 			at.x = rng.randf_range(7.0, 8.4) if i % 3 else rng.randf_range(23.6, 25.0)
 		tufts.append(_xf(at, rng.randf() * TAU, rng.randf_range(0.6, 1.3)))
+	tufts.append_array(top_grass)
 	_plants("leaf_grass", tufts)
 	var ferns: Array = []
 	for p in [Vector3(1.6, 0, 5.0), Vector3(30.3, 0, 4.6), Vector3(1.5, 0, 29.0), Vector3(30.4, 0, 30.0), Vector3(3.4, 0, 5.4), Vector3(23.0, 0, 30.6), Vector3(9.3, 0, 28.2), Vector3(1.4, 0, 9.0),
@@ -613,9 +625,9 @@ func _greenery() -> void:
 		elif absf(at.x - 16.0) < 7.0:
 			at.x = 9.0 if i % 2 else 23.0
 		if true:
-			var name := "stone_block_%d_%d" % [rng.randi() % 8, rng.randi() % 2]
-			var b := Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, rng.randf_range(-0.4, 0.4))).scaled(Vector3.ONE * rng.randf_range(0.35, 0.8))
-			stonework.put(self, "blocks", name, Transform3D(b, at + Vector3(0, 0.08, 0)), Color(0.7, 0.74, 0.76))
+			var name := "ruin_block_%d" % (rng.randi() % 6)
+			var b := Basis.from_euler(Vector3(rng.randf_range(-0.25, 0.25), rng.randf() * TAU, rng.randf_range(-0.25, 0.25))).scaled(Vector3.ONE * rng.randf_range(0.6, 1.2))
+			stonework.put(self, "ruins", name, Transform3D(b, at), RUIN_TINT)
 	for p in [Vector3(2.0, 0, 3.0), Vector3(29.5, 0, 3.5), Vector3(8.0, 0, 30.8), Vector3(19.0, 0, 30.8)]:
 		_scan("rock_moss_set_02", p, rng.randf() * 360.0, 0.7)
 	_scan("root_cluster_01", Vector3(2.0, 0, 30.0), 40.0, 0.8)
@@ -624,7 +636,7 @@ func _greenery() -> void:
 
 func _braziers() -> void:
 	for p in [Vector3(12.0, 0, 5.6), Vector3(20.0, 0, 5.6), Vector3(9.8, 0, 25.0), Vector3(22.2, 0, 25.2)]:
-		stonework.put(self, "blocks", "stone_pedestal", Transform3D(Basis.IDENTITY, p), Color(0.66, 0.7, 0.74))
+		_piece("ped_brazier", p, float(rng.randi() % 4) * 90.0)
 		_collide(Vector3(0.7, 1.0, 0.7), p + Vector3(0, 0.5, 0))
 		_scan("stone_fire_pit", p + Vector3(0, 1.08, 0), 0.0, 0.6)
 		_flame(p + Vector3(0, 1.12, 0))

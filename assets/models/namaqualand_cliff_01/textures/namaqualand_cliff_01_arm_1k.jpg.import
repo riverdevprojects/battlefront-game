@@ -3,16 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://x04hhkjk64h1"
-path.s3tc="res://.godot/imported/namaqualand_cliff_01_arm_1k.jpg-b51d10a5f20b44374cd43acae2b8c32a.s3tc.ctex"
+path.etc2="res://.godot/imported/namaqualand_cliff_01_arm_1k.jpg-b51d10a5f20b44374cd43acae2b8c32a.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/models/namaqualand_cliff_01/textures/namaqualand_cliff_01_arm_1k.jpg"
-dest_files=["res://.godot/imported/namaqualand_cliff_01_arm_1k.jpg-b51d10a5f20b44374cd43acae2b8c32a.s3tc.ctex"]
+dest_files=["res://.godot/imported/namaqualand_cliff_01_arm_1k.jpg-b51d10a5f20b44374cd43acae2b8c32a.etc2.ctex"]
 
 [params]
 

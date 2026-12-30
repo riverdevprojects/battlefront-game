@@ -3,16 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dhe8o2pw50whn"
-path.s3tc="res://.godot/imported/root_cluster_01_nor_gl_1k.jpg-5e04e7e6fb53ce39554c2dd212547463.s3tc.ctex"
+path.etc2="res://.godot/imported/root_cluster_01_nor_gl_1k.jpg-5e04e7e6fb53ce39554c2dd212547463.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/models/root_cluster_01/textures/root_cluster_01_nor_gl_1k.jpg"
-dest_files=["res://.godot/imported/root_cluster_01_nor_gl_1k.jpg-5e04e7e6fb53ce39554c2dd212547463.s3tc.ctex"]
+dest_files=["res://.godot/imported/root_cluster_01_nor_gl_1k.jpg-5e04e7e6fb53ce39554c2dd212547463.etc2.ctex"]
 
 [params]
 

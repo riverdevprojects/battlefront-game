@@ -3,16 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://vn6iib3dbl5d"
-path.s3tc="res://.godot/imported/root_cluster_01_diff_1k.jpg-d776f6b00ad1fecf77276803229fb910.s3tc.ctex"
+path.etc2="res://.godot/imported/root_cluster_01_diff_1k.jpg-d776f6b00ad1fecf77276803229fb910.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/models/root_cluster_01/textures/root_cluster_01_diff_1k.jpg"
-dest_files=["res://.godot/imported/root_cluster_01_diff_1k.jpg-d776f6b00ad1fecf77276803229fb910.s3tc.ctex"]
+dest_files=["res://.godot/imported/root_cluster_01_diff_1k.jpg-d776f6b00ad1fecf77276803229fb910.etc2.ctex"]
 
 [params]
 

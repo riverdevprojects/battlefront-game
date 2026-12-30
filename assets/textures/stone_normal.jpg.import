@@ -3,16 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cyfpfs7h4iol"
-path.s3tc="res://.godot/imported/stone_normal.jpg-8403f1062af378e013dc5ff1db629a7e.s3tc.ctex"
+path.etc2="res://.godot/imported/stone_normal.jpg-8403f1062af378e013dc5ff1db629a7e.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/stone_normal.jpg"
-dest_files=["res://.godot/imported/stone_normal.jpg-8403f1062af378e013dc5ff1db629a7e.s3tc.ctex"]
+dest_files=["res://.godot/imported/stone_normal.jpg-8403f1062af378e013dc5ff1db629a7e.etc2.ctex"]
 
 [params]
 
