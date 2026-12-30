@@ -254,10 +254,10 @@ const MATS := {
 	"render": ["concrete", {"scale": 0.3, "normal_depth": 1.0, "grime": 0.8, "streaks": 0.26, "damp": 0.8, "tint": Color(1.05, 0.98, 0.88), "variation": 0.3}],
 	"whitewall": ["whitewall", {"scale": 0.4, "normal_depth": 0.6, "grime": 0.15, "streaks": 0.05, "damp": 0.25, "tint": Color(1.08, 1.03, 0.95), "variation": 0.08}],
 	"ceiling": ["whitewall", {"scale": 0.4, "normal_depth": 0.4, "grime": 0.05, "streaks": 0.0, "damp": 0.0, "tint": Color(1.1, 1.07, 1.0), "variation": 0.05}],
-	"roof": ["roof", {"scale": 0.28, "normal_depth": 1.0, "grime": 0.7, "streaks": 0.0, "damp": 0.0, "tint": Color(0.95, 0.9, 0.84), "variation": 0.3}],
+	"roof": ["alley", {"scale": 0.28, "normal_depth": 1.0, "grime": 0.7, "streaks": 0.0, "damp": 0.0, "tint": Color(0.95, 0.9, 0.84), "variation": 0.3}],
 	"bitumen": ["bitumen", {"scale": 0.35, "normal_depth": 1.2, "grime": 0.4, "streaks": 0.0, "damp": 0.0, "tint": Color(1.0, 0.95, 0.9), "rough_mul": 0.9}],
-	"alley": ["alley", {"scale": 0.25, "normal_depth": 1.0, "grime": 0.5, "streaks": 0.0, "damp": 0.0, "tint": Color(0.92, 0.86, 0.78), "variation": 0.3}],
-	"terrazzo": ["terrazzo", {"scale": 0.6, "normal_depth": 0.5, "grime": 0.15, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.7, "tint": Color(1.0, 0.96, 0.9)}],
+	"alley": ["alley", {"scale": 0.38, "rough_mul": .61, "normal_depth": 1.36, "grime": 0.5, "streaks": 0.0, "damp": 0.0, "tint": Color(0.92, 0.86, 0.78), "variation": 0.3}],
+	"terrazzo": ["terrazzo", {"scale": 0.6, "normal_depth": 0.5, "grime": 0.15, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.63, "antitile": 0., "tint": Color(.89, .84, .74)}],
 	"tiles": ["tiles", {"scale": 0.8, "normal_depth": 0.8, "grime": 0.3, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.6}],
 	"pooltile": ["tiles", {"scale": 1.2, "normal_depth": 0.8, "grime": 0.25, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.5, "tint": Color(0.35, 0.75, 1.05), "variation": 0.1}],
 	"rust": ["rust", {"scale": 0.6, "normal_depth": 0.8, "grime": 0.2, "streaks": 0.3, "damp": 0.0, "metal": 0.5, "rough_mul": 0.9}],
@@ -265,7 +265,7 @@ const MATS := {
 	"corrugated": ["corrugated", {"scale": 0.5, "normal_depth": 1.2, "grime": 0.4, "streaks": 0.5, "damp": 0.0, "metal": 0.5}],
 	"concrete": ["concrete", {"scale": 0.4, "normal_depth": 1.0, "grime": 0.6, "streaks": 0.24, "damp": 0.5, "tint": Color(0.98, 0.95, 0.9)}],
 	"coping": ["concrete", {"scale": 0.7, "normal_depth": 1.3, "grime": 0.8, "streaks": 0.2, "damp": 0.0, "tint": Color(0.92, 0.88, 0.82)}],
-	"paving": ["paving", {"scale": 0.5, "normal_depth": 1.0, "grime": 0.4, "streaks": 0.0, "damp": 0.0, "tint": Color(1.1, 1.0, 0.9)}],
+	"paving": ["paving", {"scale": .52, "rough_mul": .62, "antitile": 0., "normal_depth": 1.31, "grime": .83, "streaks": 0., "damp": 0., "tint": Color(1.15,1.07,1.)}],
 	"parquet": ["parquet", {"scale": 0.5, "normal_depth": 0.5, "grime": 0.1, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.8}],
 	"wood": ["../wood", {"scale": 0.6, "normal_depth": 1.0, "grime": 0.3, "streaks": 0.2, "damp": 0.0, "tint": Color(0.85, 0.72, 0.6)}],
 	"plank": ["../timber", {"scale": 0.8, "normal_depth": 1.2, "grime": 0.4, "streaks": 0.0, "damp": 0.0, "tint": Color(1.15, 1.0, 0.85)}],
@@ -279,13 +279,14 @@ func _mat(key: String) -> Material:
 	if MATS.has(key):
 		var spec: Array = MATS[key]
 		var sm := ShaderMaterial.new()
-		sm.shader = SURF
+		sm.shader = preload("res://scripts/tehran_bitumen.gdshader") if key=="roof" else SURF
 		var base := "res://assets/textures/tehran/%s_%s.jpg"
 		for k in ["albedo", "normal", "rough"]:
 			var kind: String = {"albedo": "color", "normal": "normal", "rough": "rough"}[k]
 			sm.set_shader_parameter(k + "_tex", load(base % [spec[0], kind]))
-		for p in spec[1]:
-			sm.set_shader_parameter(p, spec[1][p])
+		if key!="roof":
+			for p in spec[1]:
+				sm.set_shader_parameter(p, spec[1][p])
 		m = sm
 	else:
 		match key:
@@ -342,7 +343,7 @@ func _commit(g: Geo, name: String, shadows := true, vis_end := 0.0) -> MeshInsta
 	if vis_end > 0.0:
 		mi.visibility_range_end = vis_end
 		mi.visibility_range_end_margin = vis_end * 0.1
-		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 	add_child(mi)
 	return mi
 
@@ -955,11 +956,13 @@ func build() -> void:
 	for bd in BUILDINGS:
 		_building(bd)
 	_yards()
+	_breaches()
 	_roof_links()
 	_far()
 	_spawns()
 	_roof_plant()
 	_city()
+	_foliage()
 	_garden()
 	_commit(_details, "Flashings", false, 68.)
 	_details = Geo.new()
@@ -968,6 +971,10 @@ func build() -> void:
 			for k in bd.n: _room(bd,k)
 			_commit(_details,"Millwork",false,23.)
 			_details = Geo.new()
+	_streets()
+	_roof_finish()
+	_commit(_details,"Services",false,51.)
+	_details = Geo.new()
 	_commit(_contact,"Contacts",false)
 	_contact = Geo.new()
 	_flush_instances()
@@ -991,40 +998,42 @@ func _environment() -> void:
 	e.background_mode = Environment.BG_SKY
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_energy = 0.96
-	e.ambient_light_sky_contribution = 0.28
-	e.ambient_light_color = Color(0.43, 0.56, 0.72)
+	e.ambient_light_energy = .73
+	e.ambient_light_sky_contribution = .17
+	e.ambient_light_color = Color(.44,.575,.755)
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.tonemap_mode = Environment.TONE_MAPPER_AGX
 	e.tonemap_exposure = 1.05
 	e.glow_enabled = true
-	e.glow_intensity = 0.55
+	e.glow_intensity = .64
 	e.glow_bloom = 0.025
 	e.glow_hdr_threshold = 1.9
 	e.ssao_enabled = true
-	e.ssao_radius = 1.2
-	e.ssao_intensity = 1.6
-	e.ssao_power = 1.4
+	e.ssao_radius = .93
+	e.ssao_intensity = 3.22
+	e.ssao_power = 2.17
+	e.ssao_light_affect = .46
+	e.ssao_ao_channel_affect = .51
 	e.ssil_enabled = false
 	e.ssr_enabled = false
 	e.fog_enabled = true
 	e.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	e.fog_light_color = Color(0.67, 0.58, 0.49)
-	e.fog_light_energy = 1.0
-	e.fog_density = 0.0075
-	e.fog_sun_scatter = 0.35
+	e.fog_light_energy = .78
+	e.fog_density = 0.0086
+	e.fog_sun_scatter = .47
 	e.fog_aerial_perspective = 0.25
 	e.fog_sky_affect = 0.0
 	e.adjustment_enabled = true
-	e.adjustment_contrast = 1.06
-	e.adjustment_saturation = 1.05
+	e.adjustment_contrast = 1.13
+	e.adjustment_saturation = 1.035
 	environment = e
 	we.environment = e
 	add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
-	sun.light_color = Color(1.0, 0.8, 0.6)
-	sun.light_energy = 3.45
+	sun.light_color = Color(1.,.805,.558)
+	sun.light_energy = 3.84
 	sun.shadow_enabled = true
 	sun.shadow_blur = .85
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -1063,13 +1072,13 @@ func _yards() -> void:
 	# Courtyard, yard and boundary walls. Gates are gaps.
 	_lot_wall(g, Vector2(0, 21.85), Vector2(10, 21.85), [[4.3, 5.7]])
 	_lot_wall(g, Vector2(10, 12), Vector2(10, 21.7), [])
-	_lot_wall(g, Vector2(10, 21.85), Vector2(20, 21.85), [[16.0, 17.4]])
+	_lot_wall(g, Vector2(10, 21.85), Vector2(20, 21.85), [[11.,14.6], [16.0, 17.4]])
 	_lot_wall(g, Vector2(29.85, 0), Vector2(29.85, 6), [[2.4, 3.8]])
 	_lot_wall(g, Vector2(33.15, 0), Vector2(33.15, 8), [[3.0, 4.4]])
-	_lot_wall(g, Vector2(43, 21.85), Vector2(53, 21.85), [[47.3, 48.7]])
+	_lot_wall(g, Vector2(43, 21.85), Vector2(53, 21.85), [[44.,46.6], [47.3, 48.7]])
 	_lot_wall(g, Vector2(10, 37), Vector2(10, 48), [])
-	_lot_wall(g, Vector2(20, 38.5), Vector2(20, 48), [])
-	_lot_wall(g, Vector2(29.85, 38.5), Vector2(29.85, 48), [[43.0, 44.4]])
+	_lot_wall(g, Vector2(20, 38.5), Vector2(20, 48), [[40.,43.6]])
+	_lot_wall(g, Vector2(29.85, 38.5), Vector2(29.85, 48), [[39.2,42.2],[43.0, 44.4]])
 	_lot_wall(g, Vector2(33.15, 37), Vector2(33.15, 42), [[38.8, 40.2]])
 	_lot_wall(g, Vector2(49.5, 36.5), Vector2(49.5, 42), [[38.8, 40.2]])
 	# Map-edge walls (backdrop houses stand behind them).
@@ -1257,11 +1266,11 @@ func _spawns() -> void:
 	# Streets and yards.
 	for s in [[Vector3(31.5, 0, 4.0), Vector3(31.5, 0, 19.0)], [Vector3(20.0, 0, 23.7), Vector3(28.0, 0, 23.7)],
 			[Vector3(42.0, 0, 23.7), Vector3(55.0, 0, 23.7)], [Vector3(48.0, 0, 14.0), Vector3(48.0, 0, 20.0)],
-			[Vector3(24.0, 0, 2.0), Vector3(28.0, 0, 4.0)], [Vector3(56.0, 0, 40.0), Vector3(62.0, 0, 45.0)],
+			[Vector3(24.0, 0, 2.0), Vector3(28.0, 0, 4.0)], [Vector3(55.6, 0, 43.3), Vector3(62.0, 0, 45.0)],
 			[Vector3(25.0, 0, 41.0), Vector3(27.0, 0, 46.0)], [Vector3(31.5, 0, 32.0), Vector3(31.5, 0, 44.0)]]:
 		droid_spawns.append([s[0], [s[0], s[1]]])
-	pickups = [["stim", Vector3(8.2, 0.4, 7.8)], ["armor", Vector3(25.0, 9.6 + 0.4, 15.0)], ["ammo", Vector3(40.0, 0.4, 39.0)],
-		["stim", Vector3(57.0, 0.4, 42.0)], ["ammo", Vector3(14.5, 6.4 + 0.4, 6.0)], ["stim", Vector3(52.0, 9.6 + 0.4, 31.0)]]
+	pickups = [["stim", Vector3(7.2, 0.4, 8.75)], ["armor", Vector3(25.0, 9.6 + 0.4, 15.0)], ["ammo", Vector3(40.0, 0.4, 39.0)],
+		["stim", Vector3(58.5, 0.4, 43.2)], ["ammo", Vector3(14.5, 6.4 + 0.4, 6.0)], ["stim", Vector3(52.0, 9.6 + 0.4, 31.0)]]
 
 # Detail batches. Instance colours are linear multipliers of the baked vertex paint.
 var _kit := {}
@@ -1274,7 +1283,6 @@ func _load_kit() -> void:
 	var finish := ShaderMaterial.new()
 	finish.shader = preload("res://scripts/tehran_finish.gdshader")
 	finish.set_shader_parameter("grain", load("res://assets/textures/tehran/concrete_color.jpg"))
-	finish.set_shader_parameter("pit", load("res://assets/textures/tehran/concrete_normal.jpg"))
 	_mats["trim"] = finish
 	var city := ShaderMaterial.new()
 	city.shader = preload("res://scripts/tehran_city.gdshader")
@@ -1332,6 +1340,9 @@ const ENAMEL := {
 func _item(key: String, p: Vector3, yaw := 0.0, scale_factor := 1.0, tint := Color.WHITE, distance := 0.0, shadows := false) -> void:
 	var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale_factor), p)
 	for part in _kit[key]:
+		if part[1]=="crown":
+			_instance(part[0],xf,_mat("crown"),tint,distance,shadows)
+			continue
 		var c: Color = ENAMEL[part[1]] * tint
 		_instance(part[0], xf, _mat("trim"), c, distance, shadows)
 
@@ -1573,7 +1584,7 @@ func _city() -> void:
 			_instance(mesh,Transform3D(rot*Basis.IDENTITY.scaled(sz),p),_mat("city"),color,0,false)
 			if dist<71:
 				_item("antenna",p+Vector3(2.7,height*1.12,-2.5),rng.randf_range(0,PI))
-				_item("tank",p+Vector3(-2.3,height*1.01,1.5))
+				if x%2==0: _item("tank",p+Vector3(-2.3,height*1.01,1.5),0.,1.,Color(.68,.62,.51))
 
 # Poly Haven glTFs. Fuse the submeshes of each appliance by finish, once,
 # preserving author normals, UVs and textures. Canonical foot is centre of footprint.
@@ -1591,6 +1602,12 @@ func _stock_mesh(key: String) -> Mesh:
 		for i in obj.mesh.get_surface_count():
 			var mat: Material = obj.get_active_material(i)
 			if not tools.has(mat):
+				if key=="plastic_monobloc_chair_01":
+					var paint := mat.duplicate() as StandardMaterial3D
+					paint.albedo_color = Color(.57,.51,.42)
+					paint.roughness = .84
+					paint.metallic_specular = .15
+					mat = paint
 				var st := SurfaceTool.new()
 				st.begin(Mesh.PRIMITIVE_TRIANGLES)
 				st.set_material(mat)
@@ -1611,7 +1628,7 @@ func _furnish(key: String, p: Vector3, forward: Vector3, height: float, solid :=
 	var center := bb.get_center()
 	center.y = bb.position.y
 	var xf := Transform3D(basis,p-basis*center)
-	_instance(m,xf,null,Color.WHITE,distance,false)
+	_instance(m,xf,null,Color.WHITE,distance,key=="plastic_monobloc_chair_01")
 	var sz := (xf*bb).size
 	if solid:
 		_occlude_prop(p,sz*Vector3(.91,1,.91))
@@ -1794,8 +1811,13 @@ func _local_lamp(at: Vector3, radius: float, power: float) -> void:
 	add_child(lamp)
 
 func _pool(p: Vector3,x: float,z: float) -> void:
-	var dims := Vector3(x,.43,z)
+	var dims := Vector3(x+.05,.473,z+.05)
 	_occlude_prop(p,dims)
+	var footprint := Rect2(p.x-dims.x*.5,p.z-dims.z*.5,dims.x,dims.z)
+	blockers.append({"rect":footprint,"y":p.y})
+	for spawn in droid_spawns:
+		for pt in [spawn[0]]+spawn[1]:
+			assert(absf(pt.y-p.y)>.5 or not footprint.grow(.32).has_point(Vector2(pt.x,pt.z)),"Spawn or patrol inside howz")
 	_shadow(p,dims)
 	_details.color = Color.WHITE
 	_details.box("pooltile",p+Vector3.UP*.18,Vector3(x,.36,z))
@@ -1842,10 +1864,8 @@ func _garden() -> void:
 	mat.set_shader_parameter("tile",load("res://assets/textures/tehran/tiles_color.jpg"))
 	_mats["water"] = mat
 	var jet := StandardMaterial3D.new()
-	jet.albedo_color = Color(.36,.76,.9)
+	jet.albedo_color = Color(.27,.5,.55)
 	jet.roughness = .45
-	jet.emission_enabled = true
-	jet.emission = Color(.15,.32,.36)
 	_mats["stream"] = jet
 	_pool(Vector3(5.32,0,16.5),3.85,2.7)
 	_pool(Vector3(2.84,0,40.),3.33,2.25)
@@ -1855,9 +1875,6 @@ func _garden() -> void:
 			["tree1",54,41.,1.3],["cypress",62.3,38.,1.],["tree0",23.7,44.7,1.1],["cypress",17.7,16.3,1.03]]:
 		var p := Vector3(tree[1],0,tree[2])
 		_item(tree[0],p,rng.randf_range(-PI,PI),tree[3],Color.WHITE,39,true)
-		if tree[0] != "cypress":
-			var leaves: Mesh = _kit[tree[0]][1][0]
-			_instance(leaves, Transform3D(Basis(Vector3.UP,.84).scaled(Vector3.ONE*tree[3]*.95), p+Vector3.UP*.28), _mat("trim"), Color(.56,.72,.39,.08),28,false)
 		_occlude_prop(p,Vector3(.71,2.4,.71))
 		_details.color = Color(.24,.137,.074,.23)
 		_details.lathe("trim",p,PackedVector2Array([Vector2(.58,0),Vector2(.61,.23),Vector2(.65,.27),Vector2(.65,.32),Vector2(.53,.33),Vector2(.51,.23)]),16)
@@ -1889,3 +1906,263 @@ func _tapestry(center: Vector3, axis: Vector3, width: float) -> void:
 	_details.color = BRASS
 	_details.cyl("trim",center-x*1.19+y,center+x*1.19+y,.026)
 	_details.cyl("trim",center-x*1.04-y,center+x*1.04-y,.017)
+
+# Wall.gd still owns the cells, damage, collision and grid updates. Its mesh is
+# regenerated after each cut; reapply our worn masonry instead of the sci-fi finish.
+func _partition(a: Vector2,b: Vector2,level_y: float,inside := false) -> void:
+	_wall(a,b,"drywall" if inside else "brick","bar")
+	var wall: Wall = walls.back()
+	wall.position.y = level_y
+	var mat := _mat("plaster" if inside else "brick")
+	var panel: MeshInstance3D = wall.find_children("*", "MeshInstance3D", true, false)[0]
+	var skin := func(_w): panel.material_override = mat
+	skin.call(wall)
+	wall.changed.connect(skin)
+
+func _breaches() -> void:
+	# Thin sections in the yard walls give the alley a second way in.
+	_partition(Vector2(11.,21.85),Vector2(14.6,21.85),0.)
+	_partition(Vector2(44.,21.85),Vector2(46.6,21.85),0.)
+	_partition(Vector2(20.,40.),Vector2(20.,43.6),0.)
+	_partition(Vector2(29.85,39.2),Vector2(29.85,42.2),0.)
+	# Short, destructible kitchen screens. No permanent trim across the opening.
+	for bd in BUILDINGS:
+		if not bd.id in ["B1","B3","B4","B8","B9","B10","B11"]: continue
+		var f: Dictionary = bd.frame
+		for k in [0,1]:
+			var a := _cp(f,CORE_W+.07,k*STOREY,CORE_D+TC)
+			var b: Vector3 = a + f.W*3.4
+			_partition(Vector2(a.x,a.z),Vector2(b.x,b.z),a.y,true)
+
+# Small street hardware in one finish; ornamental enamel number plates, conduit,
+# perforated light shades and gas connections along the base of the wall.
+func _sconce(p: Vector3,n: Vector3,hot := true) -> void:
+	var a := p+n*.29
+	var g := _details
+	g.color = IRON
+	g.cyl("trim",p-n*.02,p+n*.073,.102,10)
+	g.cyl("trim",p,a,.027,6)
+	g.cyl("trim",a+Vector3.UP*.024,a-Vector3.UP*.17,.033)
+	g.color = Color(.12,.09,.06,.7)
+	g.lathe("trim",a,PackedVector2Array([Vector2(.2,-.188),Vector2(.205,-.168),Vector2(.093,-.071),Vector2(.052,-.058)]),12,false)
+	g.lathe("trim",a,PackedVector2Array([Vector2(.024,-.44),Vector2(.093,-.381),Vector2(.1,-.365)]),12)
+	for i in 6:
+		var d := Vector3.RIGHT.rotated(Vector3.UP,i*TAU/6.)
+		g.cyl("trim",a+d*.092-Vector3.UP*.37,a+d*.126-Vector3.UP*.16,.008,4,false)
+	g.color = Color.WHITE
+	g.lathe("glow",a,PackedVector2Array([Vector2(.069,-.38),Vector2(.107,-.185)]),10)
+	if hot: _local_lamp(a+n*.12-Vector3.UP*.37,3.46,1.63)
+
+func _address(p: Vector3,n: Vector3,idx: int) -> void:
+	var x := Vector3.UP.cross(n)
+	var xf := Transform3D(Basis(x,Vector3.UP,n),p+n*.042)
+	_details.color = Color(.61,.61,.55,.26)
+	_details.obox("trim",xf,Vector3(.37,.219,.032))
+	_details.color = Color(.018,.067,.23,.52)
+	_details.obox("trim",xf.translated_local(Vector3(0,0,.018)),Vector3(.34,.197,.013))
+	# Hand-drawn numerals ۱ ۲ ۵ ۷ ۸ ۹
+	var strokes := [[[2,4],[2.6,2],[2.9,0]],[[.5,3],[.9,2.7],[1.4,2.8],[1.9,3.8],[1.45,2.25],[.9,2.76],[1.35,0]],[[2,3.9],[.5,1.6],[.6,.35],[1.4,.3],[2,.85],[2.5,.28],[3.38,.5],[3.4,1.4],[2,3.9]],[[.2,3.8],[2,.18],[3.8,3.8]],[[.2,.2],[2,3.78],[3.8,.2]],[[2.9,.18],[1.95,3.6],[.92,3.1],[.77,2.06],[1.54,1.68],[2.47,1.78]]]
+	_details.color = Color(.82,.86,.79,.14)
+	for k in 2:
+		var path: Array = strokes[(idx+3*k)%6]
+		var last := Vector3.ZERO
+		for pt in path:
+			var next := xf*Vector3((pt[0]-2)*.032+.071*(2*k-1),(pt[1]-2)*.03,.028)
+			if last!=Vector3.ZERO: _details.cyl("trim",last,next,.01,5)
+			last = next
+
+func _gas(p: Vector3, n: Vector3) -> void:
+	var x := Vector3.UP.cross(n)
+	var g := _details
+	p += n*.116
+	var col := Color(.41,.245,.052,.35)
+	g.color = col
+	g.cyl("trim",p,p+Vector3.UP*1.26,.034)
+	g.cyl("trim",p+Vector3.UP*1.25,p+Vector3.UP*1.25+x*.71,.032)
+	g.cyl("trim",p+x*.696+Vector3.UP*1.25,p+x*.696+Vector3.UP*2.88,.03)
+	g.cyl("trim",p+x*.696+Vector3.UP*2.88,p+x*.696-n*.129+Vector3.UP*2.88,.03)
+	for h in [.27,.97,1.17]:
+		g.cyl("trim",p+Vector3.UP*h,p+Vector3.UP*(h+.041),.054,7)
+	var c := p+x*.324+Vector3.UP*1.15
+	g.color = Color(.23,.275,.28,.59)
+	g.bbox("trim",c,x.abs()*.312+n.abs()*.187+Vector3.UP*.367,.026)
+	g.color = IRON
+	g.cyl("trim",c,c+n*.118,.113,14)
+	g.color = Color(.43,.392,.355,.21)
+	g.cyl("trim",c+n*.118,c+n*.125,.087,14)
+	g.color = IRON
+	g.cyl("trim",c+n*.13,c+n*.13+x*.061+Vector3.UP*.031,.008,4)
+	g.color = Color(.31,.022,.01,.45)
+	g.cyl("trim",p+Vector3.UP*.67,p+Vector3.UP*.67+n*.094,.025)
+	g.cyl("trim",p+Vector3.UP*.67+n*.094-x*.094,p+Vector3.UP*.67+n*.094+x*.094,.017)
+
+func _streets() -> void:
+	var i := 0
+	for bd in BUILDINGS:
+		for d in bd.doors:
+			var sw := _side_wall(bd.r,d[0])
+			var n := Vector3(sw.out.x,0,sw.out.y)
+			var x := Vector3.UP.cross(n)
+			var p: Vector3 = Vector3(sw.a.x,0,sw.a.y)+n*T*.5+x.abs()*(d[1]-sw.start)
+			var side := -1. if i%3==0 else 1.
+			if bd.id=="B7": side = -1.
+			var lamp := p+x*1.01*side+Vector3.UP*2.44
+			_sconce(lamp,n)
+			_address(lamp-Vector3.UP*.68,n,i)
+			i+=1
+			_details.color = Color(.22,.205,.18,.1)
+			_details.bbox("trim",p+n*.136+Vector3.UP*.025,x.abs()*1.64+n.abs()*.358+Vector3.UP*.051,.013)
+	for a in [Vector3(15.86,2.75,22),Vector3(45.1,2.88,22),Vector3(3.79,2.69,22),Vector3(52.3,2.58,22)]:
+		_sconce(a,Vector3.BACK)
+	for a in [Vector3(18.13,0,22),Vector3(7.2,0,22),Vector3(25.51,0,22),Vector3(34.21,0,22),Vector3(49.3,0,22),Vector3(3.21,0,36.5),Vector3(2,0,11),Vector3(8.,0,11)]:
+		_gas(a,Vector3.BACK)
+	for a in [Vector3(16.47,0,25.5),Vector3(8.35,0,25.5),Vector3(22.41,0,25.5),Vector3(37.66,0,25.5)]:
+		_gas(a,Vector3.FORWARD)
+	# Open steel drains, grates with a dark channel between, uneven stone edging.
+	for z in [22.37,25.13]:
+		var c := Vector3(32,.011,z)
+		_details.color = Color(.027,.023,.018,.25)
+		_details.box("trim",c,Vector3(64,.008,.27),4)
+		for j in 96:
+			var q := Vector3(j*2./3.+.33,.027,z)
+			if j%4==0:
+				_details.color = IRON
+				for k in 9:
+					_details.box("trim",q+Vector3.RIGHT*(k-4)*.073,Vector3(.034,.029,.294),55)
+			for side in [-1,1]:
+				_details.color = Color(.24,.225,.206,.11)*rng.randf_range(.53,1.24)
+				_details.box("trim",q+Vector3.BACK*side*.19,Vector3(.661,.051,.127),55)
+	for col in [Vector3(10.27,0,22.41),Vector3(17.64,0,24.76),Vector3(14.23,0,22.66),Vector3(27.91,0,22.51),Vector3(40.62,0,24.93),Vector3(52.17,0,22.51),Vector3(31.,0,10.3),Vector3(32.52,0,32.26),Vector3(59,0,46.9)]:
+		_stack(col)
+	# Painted steel roll-up shutters on the workshop.
+	for x in [34.84,37.56,47.42]:
+		_furnish("rollershutter_door",Vector3(x,0,41.89),Vector3.FORWARD,2.74,false,32.)
+	for row in [[18.89,0,18.8],[30.26,0,10.58],[33.28,0,4.76],[9.68,0,17.03],[49.9,0,40.78],]:
+		var p := Vector3(row[0],row[1],row[2])
+		_furnish("utility_box_01",p,Vector3.RIGHT,1.28,false,22.)
+		_shadow(p,Vector3(.45,1,.66))
+	_litter()
+
+func _stack(p: Vector3) -> void:
+	# Timber packing cases, lath sides, corner cleats and a faded stripe.
+	var count := 1 if rng.randf()<.45 and p.x>19. else 2
+	var mesh := _case_mesh()
+	for i in count:
+		var xf := Transform3D(Basis(Vector3.UP,rng.randf_range(-.14,.14)),p+Vector3.UP*i*.56)
+		_instance(mesh,xf,null,Color.WHITE,33.,true)
+	_occlude_prop(p,Vector3(.96,count*.56,.7))
+	_shadow(p,Vector3(1.,.52,.76))
+
+var _packing_case: Mesh
+func _case_mesh() -> Mesh:
+	if _packing_case!=null: return _packing_case
+	var g := Geo.new()
+	for i in 4:
+		g.color = Color(.84,.76,.57)*(.79+i*.063)
+		g.box("plank",Vector3(0,.069+i*.14,0),Vector3(.903,.132,.65))
+	for x in [-.397,.397]:
+		for z in [-.35,.35]:
+			g.color = Color(.77,.73,.59)
+			g.box("plank",Vector3(x,.28,z),Vector3(.096,.56,.06))
+			g.color = IRON
+			for y in [.072,.49]:
+				g.cyl("trim",Vector3(x,y,z),Vector3(x,y,z*1.097),.016,6)
+	for z in [-.346,.346]:
+		g.color = Color(.67,.61,.49)
+		g.obox("plank",Transform3D(Basis(Vector3.BACK,.56),Vector3(0,.28,z)),Vector3(.745,.099,.048))
+	_packing_case = g.commit(_mat)
+	return _packing_case
+
+func _litter() -> void:
+	# Small windrows of leaf litter, mortar fragments and grit, grouped by alley section.
+	var chips := Geo.new()
+	var leaves := Geo.new()
+	chips.color = Color(.31,.225,.139,.04)
+	chips.lathe("trim",Vector3.ZERO,PackedVector2Array([Vector2(.035,0),Vector2(.043,.013),Vector2(.013,.033)]),5)
+	leaves.color = Color(.41,.18,.04,.05)
+	for i in [-1,1]:
+		leaves.quad("trim",Vector3(-.061,.007,0),Vector3(-.016,.016,.032*i),Vector3(.048,.026,.022*i),Vector3(.073,.014,0),Vector3.UP)
+	var models := [chips.commit(_mat),leaves.commit(_mat)]
+	for j in 226:
+		var p := Vector3(rng.randf_range(0,64),.012,22.2 if j%2==0 else 25.28)
+		if j%4==0: p = Vector3(30.31 if j%8==0 else 32.72,.013,rng.randf_range(0,48))
+		if j%3==0: p = Vector3(rng.randf_range(.3,9.85),.014,rng.randf_range(11.3,21.69) if j%2==1 else rng.randf_range(36.9,47.7))
+		for k in rng.randi_range(5,18):
+			var xf := Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*rng.randf_range(.34,1.1)),p+Vector3(rng.randfn(0,.39),0,rng.randfn(0,.27)))
+			var tint := Color(.87,1.,.77)*rng.randf_range(.28,1.04)
+			_instance(models[k%2],xf,_mat("trim"),tint,17,false)
+
+func _roof_finish() -> void:
+	for bd in BUILDINGS:
+		if not bd.enter: continue
+		var f: Dictionary = bd.frame
+		var n: Vector3 = f.U
+		var w: Vector3 = f.W
+		var h: float = bd.H
+		var door := _cp(f,CORE_W+TC,h,.68)
+		_sconce(door+w*1.18+Vector3.UP*2.19,n)
+		_gas(door+w*2.22,n)
+		var back := _cp(f,CORE_W+TC,h,3.81)
+		_furnish("utility_box_01",back+n*.16,n,1.06,false,30.)
+		# Overlapping sheet-metal flashing below the eaves. Dark bitumen patching along the foot.
+		_details.color = IRON
+		var fascia := _cp(f,CORE_W+TC,h+2.73,2.17)
+		_details.box("trim",fascia,w.abs()*4.86+n.abs()*.201+Vector3.UP*.109)
+		_details.box("trim",_cp(f,1.03,h+2.73,CORE_D+TC),w.abs()*.201+n.abs()*2.91+Vector3.UP*.109)
+		_details.color = Color(.081,.068,.062,.12)
+		_details.box("trim",_cp(f,CORE_W+TC,h+.107,2.91),w.abs()*3.28+n.abs()*.075+Vector3.UP*.214)
+		_details.box("trim",_cp(f,1.04,h+.107,CORE_D+TC),w.abs()*.075+n.abs()*2.81+Vector3.UP*.214)
+		# Lines are clipped to the wall at each end, with a shallow droop.
+		_wire(door+w*1.18+n*.14+Vector3.UP*2.19,back+n*.095+Vector3.UP*2.48,.25)
+		_wire(back+n*.095+Vector3.UP*2.48,back+n*.095+Vector3.UP*.89,.08)
+		var rect: Rect2 = bd.r.grow(-T)
+		var ct := Vector3(rect.get_center().x,h,rect.get_center().y)
+		for dir in [Vector3.LEFT,Vector3.RIGHT,Vector3.FORWARD,Vector3.BACK]:
+			var span := Vector3(rect.size.x,0,rect.size.y)
+			var axis: Vector3 = dir.cross(Vector3.UP).abs()
+			var ln := axis.dot(span)
+			var a: Vector3 = ct+dir*span*.5-axis*ln*.5
+			for i in ceili(ln):
+				_shadow(a+axis*(i+.5),axis*1.54+dir.abs()*.66)
+	for p in [Vector3(38.1,9.6,30.28),Vector3(42.35,9.6,27.38),Vector3(22.59,9.6,17.47),Vector3(16.88,6.4,27.29),Vector3(49.86,6.4,2.41),Vector3(6.72,9.6,8.51),Vector3(57.71,9.6,34.7)]:
+		_stack(p)
+	for path in [[Vector3(40.3,9.6,30.2),Vector3(43.32,9.6,27.41),.55],[Vector3(39.1,9.6,30.2),Vector3(36.1,9.6,33.2),.18],[Vector3(26.9,9.6,13.5),Vector3(28.43,9.6,11.07),.39],[Vector3(6.,9.6,5.),Vector3(3.91,9.6,6.55),.38]]:
+		var previous: Vector3 = path[0]+Vector3.UP*.031
+		for i in range(1,29):
+			var p: Vector3 = path[0].lerp(path[1],i/28.)+Vector3.UP*.031+Vector3(sin(i*.83)*.1,0,sin(i*.3)*path[2])
+			_details.color = IRON
+			_details.cyl("trim",previous,p,.022,6,false)
+			previous = p
+
+# The forks of each tree are fixed by the seed in tehrangen. Drape little curved
+# sprays on the twigs, rather than putting individual leaves in mid air.
+func _foliage() -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://scripts/tehran_bough.gdshader")
+	mat.set_shader_parameter("leaves",load("res://assets/textures/tehran/spray.png"))
+	_mats["crown"] = mat
+	var random := RandomNumberGenerator.new()
+	random.seed = 627
+	for i in 2:
+		var g := Geo.new()
+		var tips: Array = JSON.parse_string(FileAccess.get_file_as_string("res://assets/models/tehran/bough%d.json" % i))
+		for tip in tips:
+			var root := Vector3(tip[0],tip[1],tip[2])
+			var d := Vector3(tip[3],tip[4],tip[5])
+			for j in 3:
+				var axis := d.rotated(Vector3.UP,TAU*j/3.+random.randf_range(-.37,.37))
+				axis.y = random.randf_range(-.75,.57) if j!=0 else d.y
+				axis = axis.normalized()
+				var span := axis.cross(Vector3.UP).normalized().rotated(axis,random.randf_range(-1.35,1.35))
+				var s := random.randf_range(.82,1.54)
+				var up := Vector3.UP
+				var n := (root-Vector3(0,3.15,0)).normalized().lerp(up,.39).normalized()
+				g.color = Color(1.,1.,.83)*random.randf_range(.45,1.17)
+				for k in 2:
+					var a := root+axis*s*(k*.5-.15)-up*(.064*k*k)
+					var b := root+axis*s*(k*.5+.35)-up*(.064*(k+1)*(k+1))
+					var x := span*s*.5
+					g.quad_uv("crown",a-x,a+x,b+x,b-x,n,Vector2(0,1.-k*.5),Vector2(1,1.-k*.5),Vector2(1,.5-k*.5),Vector2(0,.5-k*.5))
+		var key := "tree%d"%i
+		_kit[key] = _kit[key].filter(func(part): return part[1]=="bark")
+		_kit[key].append([g.commit(_mat),"crown"])

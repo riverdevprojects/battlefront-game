@@ -3,7 +3,6 @@
 shader_type spatial;
 render_mode cull_disabled;
 uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D pit : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec2 tex;
 varying float ao;
 void vertex(){
@@ -18,8 +17,6 @@ void fragment(){
 	float wear=smoothstep(.48,.72,(f+m)*.5);
 	ALBEDO=COLOR.rgb*ao*(.4+1.25*wear)*vec3(1.,.97,.94);
 	ROUGHNESS=clamp(.98-COLOR.a*.72+.22*(.5-wear),.43,.96);
-	METALLIC=COLOR.a*.31;
-	NORMAL_MAP=texture(pit,tex*.67).rgb;
-	NORMAL_MAP_DEPTH=.51-.24*COLOR.a;
-	if (!FRONT_FACING) NORMAL_MAP_DEPTH=0.;
+	METALLIC=COLOR.a*.21;
+	SPECULAR=.19;
 }
