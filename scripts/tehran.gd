@@ -252,12 +252,13 @@ const MATS := {
 	"brick2": ["brick2", {"scale": 1.54, "normal_depth": 1.3, "antitile": 0.0, "variation": 0.37, "grime": .97, "streaks": 0.31, "damp": 0.7, "tint": Color(0.98, 0.92, 0.84), "desat": 0.4}],
 	"plaster": ["plaster", {"scale": 0.45, "normal_depth": 1.2, "grime": 0.7, "streaks": 0.3, "damp": 0.8, "tint": Color(1.0, 0.94, 0.84), "variation": 0.25}],
 	"render": ["concrete", {"scale": 0.3, "normal_depth": 1.0, "grime": 0.8, "streaks": 0.26, "damp": 0.8, "tint": Color(1.05, 0.98, 0.88), "variation": 0.3}],
-	"whitewall": ["whitewall", {"scale": 0.4, "normal_depth": 0.6, "grime": 0.15, "streaks": 0.05, "damp": 0.25, "tint": Color(1.08, 1.03, 0.95), "variation": 0.08}],
+	"screen": ["plaster", {"screen_inlay": true, "scale": .72, "normal_depth": 1.3, "streaks": 0., "damp": 0., "grime": .32, "variation": .28}],
+	"whitewall": ["whitewall", {"room_finish": true, "scale": 0.45, "normal_depth": 0.95, "grime": 0.15, "streaks": 0.05, "damp": 0.25, "tint": Color(.98, .875, .74), "variation": .23}],
 	"ceiling": ["whitewall", {"scale": 0.4, "normal_depth": 0.4, "grime": 0.05, "streaks": 0.0, "damp": 0.0, "tint": Color(1.1, 1.07, 1.0), "variation": 0.05}],
 	"roof": ["alley", {"scale": 0.28, "normal_depth": 1.0, "grime": 0.7, "streaks": 0.0, "damp": 0.0, "tint": Color(0.95, 0.9, 0.84), "variation": 0.3}],
 	"bitumen": ["bitumen", {"scale": 0.35, "normal_depth": 1.2, "grime": 0.4, "streaks": 0.0, "damp": 0.0, "tint": Color(1.0, 0.95, 0.9), "rough_mul": 0.9}],
 	"alley": ["alley", {"scale": 0.38, "rough_mul": .61, "normal_depth": 1.36, "grime": 0.5, "streaks": 0.0, "damp": 0.0, "tint": Color(0.92, 0.86, 0.78), "variation": 0.3}],
-	"terrazzo": ["terrazzo", {"scale": 0.6, "normal_depth": 0.5, "grime": 0.15, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.63, "antitile": 0., "tint": Color(.89, .84, .74)}],
+	"terrazzo": ["terrazzo", {"room_finish": true, "scale": 0.6, "normal_depth": 0.5, "grime": 0.15, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.63, "antitile": 0., "tint": Color(.84, .745, .615)}],
 	"tiles": ["tiles", {"scale": 0.8, "normal_depth": 0.8, "grime": 0.3, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.6}],
 	"pooltile": ["tiles", {"scale": 1.2, "normal_depth": 0.8, "grime": 0.25, "streaks": 0.0, "damp": 0.0, "rough_mul": 0.5, "tint": Color(0.35, 0.75, 1.05), "variation": 0.1}],
 	"rust": ["rust", {"scale": 0.6, "normal_depth": 0.8, "grime": 0.2, "streaks": 0.3, "damp": 0.0, "metal": 0.5, "rough_mul": 0.9}],
@@ -1798,12 +1799,12 @@ func _pendant(p: Vector3,variant: int) -> void:
 	_details.lathe("trim",a,PackedVector2Array([Vector2(.27,.04),Vector2(.28,.065),Vector2(.13,.19),Vector2(.059,.21),Vector2(.049,.28)]),14,false)
 	_details.color = Color.WHITE
 	_details.lathe("glow",a,PackedVector2Array([Vector2(.02,-.08),Vector2(.083,-.048),Vector2(.106,.01),Vector2(.09,.09)]),12)
-	_local_lamp(a-Vector3.UP*.18,4.1,2.15)
+	_local_lamp(a-Vector3.UP*.34,4.1,3.35,Color(1.,.65,.34))
 
-func _local_lamp(at: Vector3, radius: float, power: float) -> void:
+func _local_lamp(at: Vector3, radius: float, power: float, tint := Color(1.,.69,.39)) -> void:
 	var lamp := OmniLight3D.new()
 	lamp.position = at
-	lamp.light_color = Color(1.,.69,.39)
+	lamp.light_color = tint
 	lamp.light_energy = power
 	lamp.omni_range = radius
 	lamp.omni_attenuation = 1.43
@@ -1919,7 +1920,7 @@ func _partition(a: Vector2,b: Vector2,level_y: float,inside := false) -> void:
 	_wall(a,b,"drywall" if inside else "brick","bar")
 	var wall: Wall = walls.back()
 	wall.position.y = level_y
-	var mat := _mat("plaster" if inside else "brick")
+	var mat := _mat("screen" if inside else "brick")
 	var panel: MeshInstance3D = wall.find_children("*", "MeshInstance3D", true, false)[0]
 	var skin := func(_w): panel.material_override = mat
 	skin.call(wall)

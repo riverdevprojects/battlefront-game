@@ -25,6 +25,9 @@ uniform bool box_uv = true;      // map by the dominant axis of the (object spac
 uniform vec2 uv_shift = vec2(0.0);
 uniform float desat = 0.0;       // pull saturated photo textures toward grey
 
+uniform bool room_finish = false;
+uniform bool screen_inlay = false;
+
 varying vec3 wpos;
 varying vec3 wnrm;
 varying float foot_y;
@@ -94,6 +97,26 @@ void fragment() {
 	float blot = smoothstep(0.45, 0.8, fbm(wpos.xz * 0.6 + wpos.y * 0.3)) * grime * (0.4 + 0.6 * (1.0 - vertical));
 	float dirt = clamp(s * 0.55 + foot * 0.6 + blot * 0.5, 0.0, 0.85) * grime * 1.6;
 	col = mix(col, col * grime_col * 1.6, clamp(dirt, 0.0, 1.0));
+	if (room_finish) {
+		// Keep lamp highlights, subdue sky fill and shade the plaster near each slab.
+		float y = mod(wpos.y, 3.2);
+		AO = 0.76 - vertical * 0.32 * (1.0 - smoothstep(0.0, 0.65, min(y, 2.98 - y)));
+	}
+	if (screen_inlay) {
+		// Four bays of painted plaster. Local metre UVs stay continuous after a breach.
+		vec2 bay = mod(UV + vec2(1.7, 0.0), vec2(0.85, 1.0)) - vec2(0.425, 0.5);
+		vec2 edge = vec2(0.425, 0.5) - abs(bay);
+		float d = min(edge.x, edge.y);
+		float aa = clamp(fwidth(d), 0.001, 0.012);
+		vec3 frame = vec3(0.41, 0.19, 0.085) * (0.45 + 0.55 * smoothstep(0.0, 0.009, d));
+		frame += vec3(0.95, 0.64, 0.27) * (1.0 - smoothstep(0.004, 0.004 + aa, abs(d - 0.04)));
+		vec2 q = abs(fract(bay / vec2(0.24, 0.22) + 0.5) - 0.5);
+		float star = min(max(q.x, q.y), (q.x + q.y) * 0.7071);
+		float ink = 1.0 - smoothstep(0.022, 0.022 + max(0.001, fwidth(star)), abs(star - 0.32));
+		vec3 paint = mix(vec3(0.105, 0.38, 0.39), vec3(1.45, 1.08, 0.58), ink);
+		col *= mix(frame, paint, smoothstep(0.057, 0.061 + aa, d));
+		col *= 0.6 + 0.4 * smoothstep(0.0, 0.025, abs(d - 0.058));
+	}
 	ALBEDO = col;
 	NORMAL_MAP = nm;
 	NORMAL_MAP_DEPTH = normal_depth;
