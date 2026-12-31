@@ -33,6 +33,11 @@ func _draw() -> void:
 			draw_line(c + d * 6.0, c + d * 13.0, Color(1.0, 0.35, 0.25), 3.0)
 	if player.hurt > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.05, 0.02, player.hurt * 0.5))
+	# A red wedge on the side the fire is coming from.
+	if player.alive:
+		for t in player.threats:
+			var at: float = player.bearing(t[0]) - PI * 0.5
+			draw_arc(c, 120.0, at - 0.3, at + 0.3, 24, Color(1.0, 0.22, 0.16, minf(1.0, t[1]) * 0.9), 9.0)
 	_status()
 	if Settings.get_value("show_fps"):
 		_text("%d FPS" % Engine.get_frames_per_second(), Vector2(20, 34), 20)

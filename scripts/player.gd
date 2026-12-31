@@ -33,6 +33,8 @@ var blocked := false
 var alive := true
 var hurt := 0.0
 var hit_marker := 0.0
+const THREAT_TIME := 1.4
+var threats: Array = []  # [world position, seconds left] of whatever hit us lately
 var wait_for_release := false
 var slide := 0.0
 var _slide_queued := false
@@ -148,6 +150,9 @@ func _physics_process(delta: float) -> void:
 	hurt = maxf(0.0, hurt - delta)
 	notice_time = maxf(0.0, notice_time - delta)
 	hit_marker = maxf(0.0, hit_marker - delta)
+	for t in threats:
+		t[1] -= delta
+	threats = threats.filter(func(t): return t[1] > 0.0)
 	cooldown = maxf(0.0, cooldown - delta)
 	if not alive:
 		camera.position.y = move_toward(camera.position.y, 0.35, delta * 2.0)
@@ -358,6 +363,7 @@ func detonate() -> void:
 
 ## Back on your feet with full kit, for online rounds.
 func respawn(at: Vector3, yaw: float) -> void:
+	threats.clear()
 	health = 100.0
 	armor = 0.0
 	alive = true
@@ -379,6 +385,22 @@ func respawn(at: Vector3, yaw: float) -> void:
 		ammo[i] = WEAPONS[i].mag
 		reserve[i] = WEAPONS[i].reserve
 	view.show_weapon(weapon)
+
+## Remember where a hit came from, so the screen can point that way.
+func hit_from(pos: Vector3) -> void:
+	for t in threats:
+		if t[0].distance_to(pos) < 2.0:
+			t[0] = pos
+			t[1] = THREAT_TIME
+			return
+	threats.append([pos, THREAT_TIME])
+	if threats.size() > 4:
+		threats.pop_front()
+
+## Bearing of a threat from where we face: 0 ahead, positive to the right.
+func bearing(pos: Vector3) -> float:
+	var local := (pos - global_position).rotated(Vector3.UP, -rotation.y)
+	return atan2(local.x, -local.z)
 
 func take_damage(amount: float) -> void:
 	if not alive:

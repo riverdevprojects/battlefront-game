@@ -55,6 +55,7 @@ static func explode(parent: Node, pos: Vector3, radius: float, damage: float, br
 		if damage <= 0.0:
 			break
 		if v[0].is_in_group("player"):
+			v[0].hit_from(pos)
 			v[0].take_damage(v[1] * 0.6)
 		else:
 			v[0].take_hit(v[1], v[0].global_position + Vector3.UP, v[2])

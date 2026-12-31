@@ -630,6 +630,8 @@ func _shoot(delta: float) -> void:
 	var hit := space.intersect_ray(q)
 	# Suppressing fire is noise and tracers: only a droid that can see you does damage.
 	if sees and hit.get("collider") == player:
+		if player.has_method("hit_from"):
+			player.hit_from(from)
 		player.take_damage(7.0)
 	Fx.tracer(from, hit.position if hit else aim, Color(1.0, 0.2, 0.12))
 	Net.droid_fired(from, hit.position if hit else aim)

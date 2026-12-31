@@ -378,6 +378,8 @@ func _hurt(amount: float) -> void:
 	var from := multiplayer.get_remote_sender_id()
 	if is_instance_valid(game) and team_of(from) != team_of(my_id()) and game.player.alive:
 		game.last_attacker = from
+		if game.avatars.has(from):
+			game.player.hit_from(game.avatars[from].global_position)
 		game.player.take_damage(amount)
 
 func i_died(killer: int) -> void:
@@ -527,6 +529,9 @@ func _droid_fired(from: Vector3, to: Vector3) -> void:
 		Fx.tracer(from, to, Color(1.0, 0.2, 0.12))
 		Fx.play("blaster", from, -3.0)
 		Fx.flash(from, Color(1.0, 0.2, 0.1), 1.5, 3.0, 0.08)
+		# A bolt that ends on us: show which side it came from.
+		if game.player.alive and to.distance_to(game.player.global_position + Vector3.UP) < 1.3:
+			game.player.hit_from(from)
 
 ## A joining player made a noise: the droids on the host should hear it too.
 func heard(pos: Vector3, loudness: float, kind: String) -> void:
