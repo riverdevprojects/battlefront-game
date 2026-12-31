@@ -2,6 +2,8 @@ extends RefCounted
 ## The loading screen. Building a map takes a few seconds, so say so instead of freezing on
 ## the last picture.
 
+const UI := preload("res://scripts/ui.gd")
+
 static var _cover: CanvasLayer
 static var _ticket := 0
 
@@ -12,19 +14,19 @@ static func go(tree: SceneTree, path: String, title: String, note := "Building t
 		_cover = CanvasLayer.new()
 		_cover.layer = 100
 		var back := ColorRect.new()
-		back.color = Color(0.035, 0.05, 0.068)
+		back.color = UI.GROUND
+		back.theme = UI.theme()
 		back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_cover.add_child(back)
 		var box := VBoxContainer.new()
 		box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		box.alignment = BoxContainer.ALIGNMENT_CENTER
-		for size in [52, 22]:
-			var l := Label.new()
+		for style in [[72, UI.TEXT, UI.DISPLAY], [22, UI.MUTED, UI.BODY]]:
+			var l := UI.text("", style[0], style[1], style[2])
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			l.add_theme_font_size_override("font_size", size)
 			box.add_child(l)
 		var bar := ColorRect.new()
-		bar.color = Color(1.0, 0.6, 0.15)
+		bar.color = UI.ACCENT
 		bar.custom_minimum_size = Vector2(260, 4)
 		bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		box.add_child(bar)

@@ -34,6 +34,8 @@ func _draw() -> void:
 	if player.hurt > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.05, 0.02, player.hurt * 0.5))
 	_status()
+	if Settings.get_value("show_fps"):
+		_text("%d FPS" % Engine.get_frames_per_second(), Vector2(20, 34), 20)
 	_minimap()
 	if player.notice_time > 0.0:
 		_text(player.notice, Vector2(c.x, c.y + 110), 22, Color(0.55, 1.0, 0.65), true)

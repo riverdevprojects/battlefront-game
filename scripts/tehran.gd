@@ -941,6 +941,16 @@ func _lot_wall(g: Geo, a: Vector2, b: Vector2, gates: Array = [], h := 2.8, key 
 		var lenp := pa.distance_to(pb)
 		g.bbox("coping", Vector3(mid.x, h + 0.04, mid.y), Vector3(lenp + 0.06, 0.08, 0.38) if along_x else Vector3(0.38, 0.08, lenp + 0.06), 0.02)
 
+var _caps := {}
+
+func _cap_mesh(width: float) -> BoxMesh:
+	var key := snappedf(width, 0.001)
+	if not _caps.has(key):
+		var box := BoxMesh.new()
+		box.size = Vector3(key, 0.08, 0.38)
+		_caps[key] = box
+	return _caps[key]
+
 ## A brick wall made of cells, with its coping in metre lengths that fall with what is under them.
 ## Its length is rounded up to whole cells so it never stops short of the gatepost or corner.
 func _breakable_wall(a: Vector2, b: Vector2, h: float, key: String) -> void:
@@ -961,9 +971,8 @@ func _breakable_wall(a: Vector2, b: Vector2, h: float, key: String) -> void:
 	var stone := _mat("coping" if MATS.has("coping") else key)
 	for i in count:
 		var cap := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(step - 0.008, 0.08, 0.38)
-		cap.mesh = box
+		cap.mesh = _cap_mesh(step - 0.008)
+		cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		cap.material_override = stone
 		cap.position = Vector3(-length * 0.5 + step * (i + 0.5), h + 0.04, 0)
 		wall.add_child(cap)
@@ -971,6 +980,14 @@ func _breakable_wall(a: Vector2, b: Vector2, h: float, key: String) -> void:
 		for c in range(int(i * step / Wall.CELL), mini(wall.cols, int(ceil((i + 1) * step / Wall.CELL)))):
 			held.append((wall.rows - 1) * wall.cols + c)
 		wall._frames.append([cap, held])
+	var occluder := OccluderInstance3D.new()
+	var shape := BoxOccluder3D.new()
+	shape.size = Vector3(length, h, wall.thickness * 0.8)
+	occluder.occluder = shape
+	occluder.position = Vector3(0, h * 0.5, 0)
+	wall.add_child(occluder)
+	var full: int = wall.cells.count(1)
+	wall.changed.connect(func(_w): occluder.visible = wall.cells.count(1) == full)
 
 # --- the map ----------------------------------------------------------------------------------------
 

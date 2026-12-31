@@ -8,7 +8,7 @@ const Screens := preload("res://scripts/screens.gd")
 
 const PORT := 24565
 const BEACON_PORT := 24566  # hosts announce their room here on the local network
-const VERSION := 3  # bump when two copies would no longer understand each other
+const VERSION := 4  # bump when two copies would no longer understand each other
 const BOT_KILLS := 25
 const TEAMS := ["BLUE", "ORANGE"]
 const COLOURS := [Color(0.25, 0.6, 1.0), Color(1.0, 0.55, 0.1)]
@@ -37,6 +37,7 @@ var _droid_send := 0.0
 var rooms := {}  # address -> what that host last announced, for the room list
 var _beacon: PacketPeerUDP
 var _listen: PacketPeerUDP
+var _banned: Array = []  # addresses the host has removed from this room
 var _beacon_wait := 0.0
 var _hunt := 0.0
 
@@ -49,6 +50,7 @@ func _ready() -> void:
 
 func host(port := PORT) -> bool:
 	leave("")
+	_banned = []
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_server(port, 15) != OK:
 		status = "Could not host: is a game already running on this computer?"
@@ -144,7 +146,7 @@ func _announce() -> void:
 		_beacon.put_packet(data)
 
 func _hear() -> void:
-	var before := rooms.hash()
+	var changed_rooms := false
 	var now := Time.get_ticks_msec()
 	while _listen.get_available_packet_count() > 0:
 		var packet := _listen.get_packet()
@@ -163,17 +165,17 @@ func _hear() -> void:
 			rooms[twin].seen = now
 			continue
 		rooms.erase(twin)
-		room["seen"] = rooms.get(from, {}).get("seen", now)
-		var fresh := not rooms.has(from)
+		var known: Dictionary = rooms.get(from, {}).duplicate()
+		known.erase("seen")
+		if known != room:
+			changed_rooms = true
+		room["seen"] = now
 		rooms[from] = room
-		rooms[from].seen = now
-		if fresh:
-			before = -1
 	for address in rooms.keys():
 		if now - rooms[address].seen > 3500:
 			rooms.erase(address)
-			before = -1
-	if before == -1:
+			changed_rooms = true
+	if changed_rooms:
 		changed.emit()
 
 func _process(delta: float) -> void:
@@ -192,7 +194,12 @@ func kick(id: int) -> void:
 	if not is_host() or id == 1 or not players.has(id):
 		return
 	say("%s was removed by the host" % players[id].name)
+	_banned.append(_address(id))
 	_turn_away(id, "The host removed you from the game.")
+
+func _address(id: int) -> String:
+	var peer = multiplayer.multiplayer_peer
+	return peer.get_peer(id).get_remote_address() if peer is ENetMultiplayerPeer and id in multiplayer.get_peers() else ""
 
 func _turn_away(id: int, why: String) -> void:
 	_kicked.rpc_id(id, why)
@@ -220,6 +227,9 @@ func _hello(who: String, version := 0) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if version != VERSION:
 		_turn_away(id, "That host has a different version of the game. Update both copies.")
+		return
+	if _address(id) in _banned:
+		_turn_away(id, "The host removed you from that room.")
 		return
 	if mode == "duel" and players.size() >= 2:
 		_turn_away(id, "That 1v1 is already full.")

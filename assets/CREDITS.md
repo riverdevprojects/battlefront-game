@@ -13,3 +13,6 @@ The carbine and sleeves are modelled by the script itself.
 Mesh, skeleton and weights from Epic Games Unreal Engine 5 Third Person template (Manny), Copyright Epic Games, Inc.,
 used under the Unreal Engine EULA terms for template "Examples". Source export: github.com/toyxyz/toyxyz_RGBMocap
 (third_party/ue5_mannequin). Built with tools/mannyarms.py.
+
+## Menu type (assets/fonts/)
+Barlow and Barlow Condensed by Jeremy Tribby, SIL Open Font License 1.1 (assets/fonts/OFL.txt).
