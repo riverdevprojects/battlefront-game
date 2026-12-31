@@ -483,7 +483,8 @@ func _physics_process(delta: float) -> void:
 	_body.rotation.y = atan2(facing.x, facing.z)
 	_frame += 1
 	# In a crowd, droids further off are drawn from one surface per part instead of several.
-	var cheap: bool = squad.crowd() and range_to > 12.0
+	var lite: bool = Settings.get_value("lighter")
+	var cheap: bool = squad.crowd() and range_to > (7.0 if lite else 12.0)
 	if cheap != _cheap:
 		_cheap = cheap
 		for i in _meshes.size():
@@ -493,7 +494,7 @@ func _physics_process(delta: float) -> void:
 		_animate(delta)
 	elif range_to < 55.0 and _frame % 3 == 0:
 		_animate(delta * 3.0)
-	var shadows: bool = range_to < 22.0 or not squad.crowd()
+	var shadows: bool = range_to < (12.0 if lite else 22.0) or not squad.crowd()
 	if shadows != _near_shadows:
 		_near_shadows = shadows
 		for m in _meshes:

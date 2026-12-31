@@ -49,6 +49,15 @@ func set_low_graphics(low: bool) -> void:
 	e.ssil_enabled = not low and level.screen_fx
 	e.ssr_enabled = not low and level.screen_fx
 	_fit_render_scale()
+	# Smoothing edges as a last pass costs far less than 2x multisampling, and a smaller
+	# sun shadow map is a large saving on a laptop's graphics chip.
+	get_viewport().msaa_3d = Viewport.MSAA_DISABLED if low else Viewport.MSAA_2X
+	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if low else Viewport.SCREEN_SPACE_AA_DISABLED
+	RenderingServer.directional_shadow_atlas_set_size(2048 if low else 4096, true)
+	for sun in level.find_children("*", "DirectionalLight3D", true, false):
+		if not sun.has_meta("reach"):
+			sun.set_meta("reach", sun.directional_shadow_max_distance)
+		sun.directional_shadow_max_distance = float(sun.get_meta("reach")) * (0.72 if low else 1.0)
 	for l in get_tree().get_nodes_in_group("shadow_lamps"):
 		l.shadow_enabled = not low
 
@@ -155,6 +164,8 @@ func _ready() -> void:
 	set_low_graphics(Settings.get_value("lighter"))
 	if online:
 		_go_online()
+	if DisplayServer.get_name() != "headless":
+		_warm_up()
 
 func _go_online() -> void:
 	randomize()
@@ -171,6 +182,21 @@ func _go_online() -> void:
 		Net.say("You join at the next round")
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+## The graphics card prepares each new effect the first time it draws it, which shows as a
+## hitch mid-fight. Draw them all once now, while the loading screen is still up.
+func _warm_up() -> void:
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	var cam: Camera3D = player.camera
+	var at: Vector3 = cam.global_position - cam.global_transform.basis.z * 2.0
+	for colour in [Color(0.8, 0.76, 0.68), Color(1.0, 0.75, 0.3), Color(1.0, 0.75, 0.25), Color(1.0, 0.6, 0.2),
+			Color(0.5, 0.53, 0.5), Color(0.42, 0.42, 0.44), Color(1.0, 0.55, 0.15), Color(0.55, 0.5, 0.45)]:
+		Fx.burst(at, colour, 1, 0.1, 0.002, 0.1)
+	for colour in [Color(1.0, 0.85, 0.5), Color(1.0, 0.2, 0.12), Color(0.25, 0.6, 1.0), Color(1.0, 0.55, 0.1)]:
+		Fx.tracer(at, at + cam.global_transform.basis.x, colour)
+	Fx.flash(at, Color(1.0, 0.7, 0.35), 0.01, 1.0, 0.1)
 
 ## Team vs Bots fields a team, not the whole garrison: posts spread evenly over the map.
 func _bot_team() -> Array:
