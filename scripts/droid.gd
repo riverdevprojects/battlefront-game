@@ -484,7 +484,7 @@ func _physics_process(delta: float) -> void:
 	_frame += 1
 	# In a crowd, droids further off are drawn from one surface per part instead of several.
 	var lite: bool = Settings.get_value("lighter")
-	var cheap: bool = squad.crowd() and range_to > (7.0 if lite else 12.0)
+	var cheap: bool = squad.crowd() and range_to > (9.0 if lite else 12.0)
 	if cheap != _cheap:
 		_cheap = cheap
 		for i in _meshes.size():

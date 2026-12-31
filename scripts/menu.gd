@@ -14,6 +14,7 @@ var page := ""
 var _box: VBoxContainer
 var _rooms: VBoxContainer
 var _status: Label
+var _stale := false  # the lobby changed while a dropdown was open
 var _hero
 
 func _ready() -> void:
@@ -95,10 +96,16 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_net() -> void:
 	if page == "online" and not (Net.active and not Net.players.is_empty()):
 		_fill_rooms()
+	elif page == "lobby" and _picking():
+		_stale = true  # rebuilding now would shut the list under the host's mouse
 	elif page in ["online", "lobby"]:
 		show_page("lobby" if Net.active and not Net.players.is_empty() else "online")
 
+func _picking() -> bool:
+	return _box.find_children("*", "OptionButton", true, false).any(func(o): return o.get_popup().visible)
+
 func show_page(name: String) -> void:
+	_stale = false
 	var same := name == page
 	page = name
 	var had := get_viewport().gui_get_focus_owner()
@@ -219,6 +226,9 @@ func _choice(label: String, names: Dictionary, current: String, action: Callable
 	o.custom_minimum_size.y = 46
 	o.set_meta("key", label)
 	o.item_selected.connect(func(i): action.call(keys[i]))
+	o.get_popup().popup_hide.connect(func():
+		if _stale:
+			_on_net.call_deferred())
 	_row(label, o)
 
 func _to_menu() -> void:
@@ -399,6 +409,9 @@ func _page_lobby() -> void:
 		if droids:
 			column.add_child(UI.text("First to %d kills" % Net.BOT_KILLS if Net.mode == "bots" else "Clear them all", 20, UI.MUTED))
 		else:
+			# Above the names, so a long list never hides it.
+			if not Net.vs_droids() and Net.team_of(Net.my_id()) != team:
+				_button("Join " + Net.TEAMS[team], func(): Net.join_team(team), "", column)
 			var any := false
 			for id in Net.players:
 				if Net.players[id].team == team:
@@ -406,10 +419,17 @@ func _page_lobby() -> void:
 					any = true
 			if not any:
 				column.add_child(UI.text("Nobody yet", 20, UI.MUTED))
-			if not Net.vs_droids() and Net.team_of(Net.my_id()) != team:
-				_button("Join " + Net.TEAMS[team], func(): Net.join_team(team), "", column)
 		sides.add_child(column)
-	_box.add_child(sides)
+	# A full room scrolls, so the buttons under it never leave the screen.
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	sides.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(sides)
+	_box.add_child(scroll)
+	var fit := func(): scroll.custom_minimum_size.y = minf(280.0, sides.get_combined_minimum_size().y)
+	sides.minimum_size_changed.connect(fit)
+	fit.call_deferred()
 	_gap(12)
 	if Net.is_host():
 		_choice("Mode", Net.MODES, Net.mode, func(m): Net.set_options(Net.map, m))

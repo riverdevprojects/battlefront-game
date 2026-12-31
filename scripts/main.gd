@@ -190,7 +190,7 @@ func _warm_up() -> void:
 	if not is_inside_tree():
 		return
 	var cam: Camera3D = player.camera
-	var at: Vector3 = cam.global_position - cam.global_transform.basis.z * 2.0
+	var at: Vector3 = cam.global_position - cam.global_transform.basis.z * 0.6   # close, so no wall can hide them
 	for colour in [Color(0.8, 0.76, 0.68), Color(1.0, 0.75, 0.3), Color(1.0, 0.75, 0.25), Color(1.0, 0.6, 0.2),
 			Color(0.5, 0.53, 0.5), Color(0.42, 0.42, 0.44), Color(1.0, 0.55, 0.15), Color(0.55, 0.5, 0.45)]:
 		Fx.burst(at, colour, 1, 0.1, 0.002, 0.1)

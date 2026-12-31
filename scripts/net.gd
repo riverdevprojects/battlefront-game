@@ -8,7 +8,7 @@ const Screens := preload("res://scripts/screens.gd")
 
 const PORT := 24565
 const BEACON_PORT := 24566  # hosts announce their room here on the local network
-const VERSION := 4  # bump when two copies would no longer understand each other
+const VERSION := 5  # bump when two copies would no longer understand each other
 const BOT_KILLS := 25
 const TEAMS := ["BLUE", "ORANGE"]
 const COLOURS := [Color(0.25, 0.6, 1.0), Color(1.0, 0.55, 0.1)]
