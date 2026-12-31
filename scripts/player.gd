@@ -80,7 +80,7 @@ var _capsule: CapsuleShape3D
 func _ready() -> void:
 	add_to_group("player")
 	collision_layer = 2
-	collision_mask = 1 | 4
+	collision_mask = 1 | 4 | 8   # 8: the fence round the map, which only players feel
 	_capsule = CapsuleShape3D.new()
 	_capsule.radius = 0.3
 	_capsule.height = 1.75

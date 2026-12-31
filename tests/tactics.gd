@@ -135,5 +135,18 @@ func _run() -> void:
 	await process_frame
 	check(not paused and game.pause_menu == null, "and resume carries on")
 	check(root.get_node("Settings").DEFAULTS.sensitivity == 1.0, "default sensitivity is 1.0")
+	# Nobody gets out of the map, and whoever does is put back.
+	game.show_help = false
+	for bad in [Vector3(-30, 1, 5), Vector3(10, -80, 10), Vector3(NAN, 0, 0)]:
+		game.player.position = bad
+		for i in 4:
+			await process_frame
+			await physics_frame
+		var p: Vector3 = game.player.position
+		check(p.is_finite() and p.y > -5.0 and p.x > -0.5 and p.x < game.level.extent.x + 0.5, "put back from %s (%s)" % [bad, p])
+	game.player.position = Vector3(1.0, 12.0, 24.0)
+	game.player.velocity = Vector3.ZERO
+	var fence := PhysicsRayQueryParameters3D.create(Vector3(1.0, 20.0, 24.0), Vector3(-3.0, 20.0, 24.0), 8)
+	check(not game.player.get_world_3d().direct_space_state.intersect_ray(fence).is_empty(), "the edge is fenced")
 	print("FAILURES: %d" % fails)
 	quit(1 if fails else 0)

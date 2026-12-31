@@ -34,6 +34,7 @@ var avatars := {}   # peer id -> other player's body
 var last_attacker := 0
 var pause_menu: CanvasLayer
 var _walls: Array = []
+var _safe := Vector3.ZERO   # last solid footing inside the map
 var _spawns: Array = [[], []]
 
 ## V swaps to a lighter picture for slower computers.
@@ -83,6 +84,7 @@ func _ready() -> void:
 		nav.bake(level, level.walls)
 	for w in level.walls:
 		w.changed.connect(func(_w): _nav_dirty = true)
+	_fence()
 	squad = Squad.new()
 	squad.nav = nav
 	player = Player.new()
@@ -285,6 +287,39 @@ func _scatter_heals() -> Array:
 		out.append(["heal", p + Vector3.UP * 0.4])
 	return out
 
+## Unseen sides round the whole map, far higher than anyone can jump.
+func _fence() -> void:
+	_safe = level.player_spawn
+	var body := StaticBody3D.new()
+	body.collision_layer = 8
+	body.collision_mask = 0
+	var w: float = level.extent.x
+	var d: float = level.extent.y
+	for side in [[Vector3(-0.5, 20, d * 0.5), Vector3(1, 50, d + 2)], [Vector3(w + 0.5, 20, d * 0.5), Vector3(1, 50, d + 2)],
+			[Vector3(w * 0.5, 20, -0.5), Vector3(w + 2, 50, 1)], [Vector3(w * 0.5, 20, d + 0.5), Vector3(w + 2, 50, 1)]]:
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = side[1]
+		shape.shape = box
+		shape.position = side[0]
+		body.add_child(shape)
+	level.add_child(body)
+
+## Anyone who still ends up outside, under the floor or at a broken position goes back
+## to where they last stood, before the camera can follow them into nothing.
+func _keep_inside() -> void:
+	var p: Vector3 = player.position
+	var inside: bool = p.is_finite() and p.y > -5.0 and p.y < 40.0 and p.x > -0.5 and p.z > -0.5 and p.x < level.extent.x + 0.5 and p.z < level.extent.y + 0.5
+	if inside and player.velocity.is_finite():
+		if player.is_on_floor():
+			_safe = p
+		return
+	player.position = _safe + Vector3.UP * 0.2
+	player.velocity = Vector3.ZERO
+	if not is_finite(player.pitch) or not player.rotation.is_finite():
+		player.pitch = 0.0
+		player.rotation = Vector3.ZERO
+
 func _on_destroyed(_d) -> void:
 	if droids_left() == 0 and result == "":
 		result = "BUILDING CLEAR"
@@ -310,6 +345,7 @@ func _process(delta: float) -> void:
 		return
 	if result == "" and not show_help:
 		elapsed += delta
+	_keep_inside()
 	if _nav_dirty:
 		_nav_dirty = false
 		nav.refresh()
