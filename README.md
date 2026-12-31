@@ -19,7 +19,7 @@ Three maps: the flooded temple, "Night Shift" (a ramen bar) and Tehran Rooftops.
 | Team vs Team | respawns, first team to 30 |
 | 1v1 Duel | two players, one life a round, first to 5 |
 | Elimination rounds | teams, one life a round, first to 5 |
-| Team vs Bots | all players against 8 droids that hunt you and come back; first to 25 |
+| Team vs Bots | all players against up to 8 droids that come back; first to 25 |
 | Co-op clear-out | one squad clears the whole map |
 
 Everyone needs the same version of the game.
@@ -44,6 +44,7 @@ Everyone needs the same version of the game.
 - Droids hear footsteps, gunfire and bullet impacts, so you can lure them.
 - An explosion covers quieter noises for about two seconds.
 - When one spots you, others try to flank while it holds the angle. Hurt droids take cover.
+- In Tehran Rooftops, rooftop snipers share sightings with rushing light rifle droids. Heavy rifle droids hold back while their bomber partners lob grenades at your last seen spot. These pairs appear in solo, co-op, and Team vs Bots. The temple and ramen bar still use standard droids.
 - Long guns can't be raised against a wall. The sidearm can.
 
 ## Still to come
@@ -53,6 +54,7 @@ skyscraper, drainage swimming), ships, mounts, loot and orbital strikes.
 ## Development
     godot --headless --path . --import
     godot --headless --path . --fixed-fps 60 -s tests/smoke.gd
+    godot --headless --path . --fixed-fps 60 -s tests/droid_roles.gd
     godot --path . -s tests/shots.gd -- /tmp/shots
 
 Textures and models in `assets/` are CC0 from Poly Haven, see `assets/CREDITS.md`.

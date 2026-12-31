@@ -8,7 +8,7 @@ const Screens := preload("res://scripts/screens.gd")
 
 const PORT := 24565
 const BEACON_PORT := 24566  # hosts announce their room here on the local network
-const VERSION := 5  # bump when two copies would no longer understand each other
+const VERSION := 6  # bump when two copies would no longer understand each other
 const BOT_KILLS := 25
 const TEAMS := ["BLUE", "ORANGE"]
 const COLOURS := [Color(0.25, 0.6, 1.0), Color(1.0, 0.55, 0.1)]
@@ -605,14 +605,14 @@ func _wall(op: Array) -> void:
 	if is_instance_valid(game):
 		game.apply_wall(op)
 
-func grenade(pos: Vector3, vel: Vector3) -> void:
+func grenade(pos: Vector3, vel: Vector3, fuse := 1.8) -> void:
 	if in_match:
-		_grenade.rpc(pos, vel)
+		_grenade.rpc(pos, vel, fuse)
 
 @rpc("any_peer", "reliable")
-func _grenade(pos: Vector3, vel: Vector3) -> void:
+func _grenade(pos: Vector3, vel: Vector3, fuse: float) -> void:
 	if is_instance_valid(game):
-		game.show_grenade(pos, vel)
+		game.show_grenade(pos, vel, clampf(fuse, 1.0, 2.5) if is_finite(fuse) else 1.8)
 
 func charge_blew(pos: Vector3) -> void:
 	if in_match:

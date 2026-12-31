@@ -25,7 +25,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	fuse -= delta
 	if fuse <= 0.0:
-		explode(get_parent(), global_position, 3.6, 0.0 if harmless else 130.0, not harmless, hostile)
+		explode(get_parent(), global_position, 3.6, 0.0 if harmless else (85.0 if hostile else 130.0), not harmless, hostile)
 		queue_free()
 
 static func explode(parent: Node, pos: Vector3, radius: float, damage: float, break_walls: bool, from_droid := false) -> void:

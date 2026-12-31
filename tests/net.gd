@@ -55,6 +55,9 @@ func bots(game) -> void:
 	check(net.team_of(net.my_id()) == 0, "both players share a side")
 	check(await wait(func(): return game.avatars.size() == 1), "the teammate is visible")
 	var first = game.droids[0]
+	var class_id: int = first.role
+	var pair_id: int = first.pair_id
+	check(class_id == first.Role.SNIPER and game.droids[1].role == first.Role.LIGHT and game.droids[1].pair_id == pair_id, "the rooftop pair is the same on both copies")
 	if role == "host":
 		await wait(func(): return false, 3.0)
 		check(game.droids.any(func(d): return d.state != d.S.PATROL), "droids come looking for us")
@@ -62,6 +65,7 @@ func bots(game) -> void:
 		check(await wait(func(): return net.score[0] == 1), "a destroyed droid scores for us (%s)" % [net.score])
 		check(await wait(func(): return game.droids[0] != first and game.droids[0].health > 0.0, 12.0), "and it comes back")
 		check(game.squad.droids[0] == game.droids[0], "the squad knows the new one")
+		check(game.droids[0].role == class_id and game.droids[0].pair_id == pair_id, "host respawn preserves role and pair")
 		var me = game.player
 		me.take_damage(999.0)
 		check(await wait(func(): return net.score[1] >= 1), "our death scores for the droids (%s)" % [net.score])
@@ -71,6 +75,7 @@ func bots(game) -> void:
 		check(await wait(func(): return first.health <= 0.0), "the droid falls here too")
 		check(await wait(func(): return game.droids[0].health > 0.0, 12.0), "and returns here too")
 		check(net.score[0] >= 1, "score arrived (%s)" % [net.score])
+		check(game.droids[0].role == class_id and game.droids[0].pair_id == pair_id, "joiner respawn preserves role and pair")
 		await wait(func(): return false, 6.0)
 
 func _init() -> void:

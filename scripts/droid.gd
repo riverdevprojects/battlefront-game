@@ -11,6 +11,16 @@ signal destroyed(droid)
 const MK := preload("res://scripts/meshkit.gd")
 
 enum S { PATROL, INVESTIGATE, ENGAGE, COVER, FLANK, SEARCH }
+enum Role { STANDARD, SNIPER, HEAVY, LIGHT, BOMBER }
+
+const ROLE_MARK := {
+	Role.SNIPER: Color(0.48, 0.81, 1.0),
+	Role.HEAVY: Color(0.86, 0.58, 0.31),
+	Role.LIGHT: Color(0.44, 0.76, 0.45),
+	Role.BOMBER: Color(0.89, 0.69, 0.28),
+}
+
+const ROLE_DAMAGE := {Role.SNIPER: 18.0, Role.HEAVY: 8.0, Role.LIGHT: 5.0, Role.BOMBER: 4.0}
 
 const HIP_Y := 0.95
 const HIP_X := 0.12
@@ -30,6 +40,13 @@ var nav
 var squad
 var player
 var state := S.PATROL
+var role := Role.STANDARD
+var pair_id := -1
+var post := Vector3.ZERO
+var contact_at := -100.0
+var contact_pos := Vector3.ZERO
+var _watch := Vector3.FORWARD
+var _route_at := 0.0
 var patrol: Array = []
 var health := 100.0
 var facing := Vector3(0, 0, 1)
@@ -110,6 +127,9 @@ func _ready() -> void:
 	col.shape = cap
 	col.position.y = 0.9
 	add_child(col)
+	_watch = facing
+	if role == Role.SNIPER:
+		shoot_wait = 0.95
 	_model()
 	Fx.noise.connect(_on_noise)
 	_idle = randf() * 10.0
@@ -134,7 +154,7 @@ func _model() -> void:
 	_head = _bone(_neck, "head", Vector3(0, 0.06, 0))
 	_eye = MeshInstance3D.new()
 	_eye.mesh = _mesh("eye")
-	_eye.material_override = Fx.mat(EYE_IDLE, 0.3, 0.0, 4.0)
+	_set_eye(ROLE_MARK.get(role, EYE_IDLE))
 	_eye.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_head.add_child(_eye)
 	for i in 2:
@@ -146,7 +166,7 @@ func _model() -> void:
 		_hands.append(_bone(_chest, "hand_r" if i == 0 else "hand_l", Vector3.ZERO))
 	_gun = _bone(_chest, "blaster", LOW_POS)
 	_gun_tip = Node3D.new()
-	_gun_tip.position = Vector3(0, 0.095, 0.45)
+	_gun_tip.position = Vector3(0, 0.095, 0.67 if role == Role.SNIPER else (0.49 if role == Role.HEAVY else 0.45))
 	_gun.add_child(_gun_tip)
 	# Trigger hand on the raked pistol grip, support hand under the fore-end.
 	_grips = [
@@ -163,6 +183,8 @@ func _bone(parent: Node3D, part: String, pos: Vector3) -> Node3D:
 
 func _mesh(part: String) -> ArrayMesh:
 	var key := "droid/" + part
+	if role != Role.STANDARD and part in ["chest", "blaster"]:
+		key += "/%d" % role
 	var m := MK.cached(key)
 	if m == null:
 		m = MK.store(key, _make(part))
@@ -247,6 +269,17 @@ func _make(part: String) -> ArrayMesh:
 			b.cyl(steel, Vector3(0.09, 0.44, -0.16), 0.005, 0.25)
 			b.sphere(accent, Vector3(0.09, 0.57, -0.16), Vector3.ONE * 0.012)
 			b.cyl(frame, Vector3(0.09, 0.325, -0.16), 0.014, 0.025)
+			if role != Role.STANDARD:
+				var stripe := MK.mat(ROLE_MARK[role], 0.55, 0.25)
+				b.block(stripe, Vector3(0, 0.23, 0.154), Vector3(0.14, 0.065, 0.025), Vector3(-0.22, 0, 0), 0.008)
+				if role == Role.HEAVY:
+					for side in SIDE:
+						b.block(shell2, Vector3(side * 0.25, 0.36, 0), Vector3(0.21, 0.085, 0.25), Vector3(0, 0, -side * 0.3), 0.025)
+						b.block(stripe, Vector3(side * 0.302, 0.385, 0.025), Vector3(0.035, 0.03, 0.19), Vector3(0, 0, -side * 0.3), 0.006)
+				elif role == Role.BOMBER:
+					for x in [-0.105, 0.0, 0.105]:
+						b.cyl(stripe, Vector3(x, 0.22, -0.242), 0.047, 0.26, Vector3.ZERO, 1, 12)
+						b.cyl(steel, Vector3(x, 0.35, -0.242), 0.031, 0.025, Vector3.ZERO, 1, 12)
 		"neck":
 			b.cyl(frame, Vector3(0, 0.03, 0), 0.035, 0.07, Vector3.ZERO, 1, 12)
 			b.cyl(steel, Vector3(0, 0.03, 0), 0.042, 0.015, Vector3.ZERO, 1, 12)
@@ -369,7 +402,16 @@ func _make_blaster(b) -> void:
 	b.cyl(red, Vector3(0, 0.174, 0.096), 0.011, 0.004, Vector3.ZERO, 2, 12)
 	b.block(_mat("accent"), Vector3(0.026, 0.083, 0.0), Vector3(0.002, 0.02, 0.05))
 
-# --- behaviour (unchanged) ---------------------------------------------------------------
+	if role == Role.SNIPER:
+		b.cyl(steel, Vector3(0, 0.095, 0.53), 0.014, 0.22, Vector3.ZERO, 2, 12)
+		b.tube(gun, Vector3(0, 0.095, 0.64), 0.023, 0.012, 0.047, Vector3.ZERO, 2, 12)
+		b.cyl(gun, Vector3(0, 0.20, 0.075), 0.029, 0.145, Vector3.ZERO, 2, 14)
+		b.cyl(MK.mat(ROLE_MARK[role], 0.35, 0.0, 2.0), Vector3(0, 0.2, 0.149), 0.018, 0.006, Vector3.ZERO, 2, 12)
+	elif role == Role.HEAVY:
+		b.tube(gun, Vector3(0, 0.095, 0.355), 0.040, 0.025, 0.25, Vector3.ZERO, 2, 14)
+		b.block(poly, Vector3(0, -0.018, 0.14), Vector3(0.11, 0.09, 0.13), Vector3.ZERO, 0.012)
+
+# --- behaviour ---------------------------------------------------------------
 
 func head() -> Vector3:
 	return global_position + Vector3.UP * 1.68
@@ -386,7 +428,7 @@ func set_state(s: S) -> void:
 	state = s
 	state_time = 0.0
 	match s:
-		S.PATROL: _set_eye(EYE_IDLE)
+		S.PATROL: _set_eye(ROLE_MARK.get(role, EYE_IDLE))
 		S.INVESTIGATE, S.SEARCH: _set_eye(Color(1.0, 0.75, 0.15))
 		_: _set_eye(Color(1.0, 0.12, 0.08))
 
@@ -404,7 +446,15 @@ func _on_noise(pos: Vector3, loudness: float, kind: String) -> void:
 		loudness *= 0.6
 	if d > loudness:
 		return
+	if role == Role.SNIPER:
+		var bearing := pos - global_position
+		bearing.y = 0.0
+		if bearing.length_squared() > 0.01:
+			_watch = bearing.normalized()
+		return
 	var guess: Vector3 = nav.ground(pos)
+	if role in [Role.HEAVY, Role.BOMBER] and guess.distance_to(post) > 6.0:
+		return
 	if kind == "shot" or kind == "boom":
 		guess += Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * d * 0.08
 	if state != S.INVESTIGATE:
@@ -429,7 +479,7 @@ func can_see() -> bool:
 		return false
 	var to: Vector3 = player.eye() - head()
 	var d := to.length()
-	if d > 24.0:
+	if d > (46.0 if role == Role.SNIPER else (30.0 if role == Role.HEAVY else 24.0)):
 		return false
 	var alert := state != S.PATROL
 	var flat := Vector3(to.x, 0, to.z).normalized()
@@ -461,18 +511,26 @@ func _physics_process(delta: float) -> void:
 			path_i += 1
 		else:
 			var spd := 1.4 if state == S.PATROL else (2.4 if state == S.INVESTIGATE else 3.1)
+			if role == Role.LIGHT and state != S.PATROL:
+				spd *= 1.45
+			elif role == Role.HEAVY:
+				spd *= 0.8
 			moving = to.normalized() * spd
 	velocity.x = moving.x
 	velocity.z = moving.z
 	velocity.y = velocity.y - 14.0 * delta if not is_on_floor() else 0.0
 	move_and_slide()
 	var look_dir := facing
-	if sees or (state in [S.ENGAGE, S.COVER] and squad.has_contact()):
+	if role != Role.STANDARD and not sees and state in [S.ENGAGE, S.COVER] and Fx.clock - contact_at < 8.0:
+		look_dir = contact_pos - global_position
+	elif sees or (role == Role.STANDARD and state in [S.ENGAGE, S.COVER] and squad.has_contact()):
 		look_dir = (player.global_position if sees else squad.last_known) - global_position
 	elif moving.length() > 0.1:
 		look_dir = moving
 	elif state == S.INVESTIGATE or state == S.SEARCH:
 		look_dir = facing.rotated(Vector3.UP, delta * 1.8)
+	elif role == Role.SNIPER and state == S.PATROL:
+		look_dir = _watch.rotated(Vector3.UP, sin(_idle * 0.55) * 1.55)
 	look_dir.y = 0
 	var turned := 0.0
 	if look_dir.length() > 0.01:
@@ -503,7 +561,9 @@ func _physics_process(delta: float) -> void:
 	if sees and awareness >= 1.0:
 		if squad.may_fire(self):
 			_shoot(delta)
-	elif state == S.COVER and squad.has_contact() and Fx.clock - squad.last_seen_at < 3.0 and squad.may_fire(self):
+	elif state == S.COVER and role == Role.HEAVY and Fx.clock - contact_at < 2.0 and squad.may_fire(self):
+		_shoot(delta)
+	elif state == S.COVER and role == Role.STANDARD and squad.has_contact() and Fx.clock - squad.last_seen_at < 3.0 and squad.may_fire(self):
 		# Suppressing fire at where you were last seen.
 		_shoot(delta)
 
@@ -522,12 +582,16 @@ func _think() -> void:
 				path = PackedVector3Array()
 	else:
 		awareness = maxf(0.0, awareness - 0.04)
+	if role == Role.SNIPER and not sees:
+		shoot_wait = maxf(shoot_wait, 0.85)
+	if role != Role.STANDARD and _think_role():
+		return
 	var arrived := path_i >= path.size()
 	match state:
 		S.PATROL:
 			if arrived and state_time > 1.5 and not patrol.is_empty():
 				_patrol_i = (_patrol_i + 1) % patrol.size()
-				var haunt: Vector3 = squad.old_haunt(global_position)
+				var haunt: Vector3 = squad.old_haunt(global_position) if role in [Role.STANDARD, Role.LIGHT] else Vector3.INF
 				go(haunt if haunt != Vector3.INF else patrol[_patrol_i])
 				state_time = 0.0
 		S.INVESTIGATE:
@@ -535,7 +599,6 @@ func _think() -> void:
 				_search_left = 3
 				set_state(S.SEARCH)
 		S.ENGAGE:
-			squad.flush(self)
 			if sees and player.reloading > 0.0 and health > 60.0 and global_position.distance_to(player.global_position) < 14.0 and squad.may_rush():
 				# You are reloading: push.
 				go(nav.ground(player.global_position))
@@ -568,7 +631,6 @@ func _think() -> void:
 				set_state(S.SEARCH)
 				_search_left = 2
 		S.SEARCH:
-			squad.flush(self)
 			if arrived and state_time > 1.8:
 				if _search_left <= 0:
 					set_state(S.PATROL)
@@ -581,6 +643,75 @@ func _think() -> void:
 							go(look)
 							break
 					state_time = 0.0
+
+## Shared by a designated pair; never follows a player after losing sight of them.
+func note_contact(p: Vector3) -> void:
+	contact_at = Fx.clock
+	contact_pos = p
+	if state not in [S.ENGAGE, S.COVER]:
+		set_state(S.ENGAGE)
+		path.clear()
+
+func _think_role() -> bool:
+	if state not in [S.ENGAGE, S.COVER]:
+		if role == Role.SNIPER:
+			return true
+		return false
+	var age := Fx.clock - contact_at
+	if age >= 8.0:
+		set_state(S.PATROL)
+		path.clear()
+		if role != Role.SNIPER:
+			go(post)
+		return true
+	var flat := contact_pos - global_position
+	var elevation := absf(flat.y)
+	flat.y = 0.0
+	var reach := flat.length()
+	if role == Role.SNIPER:
+		if sees:
+			path.clear()
+		elif Fx.clock >= _route_at and path_i >= path.size():
+			_route_at = Fx.clock + 2.0
+			# Look for a better angle on this roof, never a route down to the sighting.
+			for p: Vector3 in patrol:
+				if p.distance_to(global_position) < 1.0 or not nav.walkable(p):
+					continue
+				var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.6, contact_pos + Vector3.UP * 1.2, 1)
+				if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+					continue
+				var route: PackedVector3Array = nav.path(global_position, p)
+				if not route.is_empty() and route[route.size() - 1].distance_to(p) < 0.6 and Array(route).all(func(q): return absf(q.y - post.y) < 0.35):
+					go(p, route)
+					break
+		return true
+	if role == Role.BOMBER and not sees and age > 1.1:
+		# Stay at the throwing post or move to its nearby alternate if the arc is blocked.
+		if squad.flush(self):
+			path.clear()
+			return true
+		if Fx.clock >= _route_at and path_i >= path.size() and patrol.size() > 1:
+			_route_at = Fx.clock + 2.5
+			var alternate: Vector3 = global_position.lerp(patrol[1], 0.5)
+			if alternate.distance_to(post) <= 7.0 and nav.walkable(alternate):
+				go(alternate)
+		return true
+	if role == Role.HEAVY and state != S.COVER:
+		set_state(S.COVER)
+	if role == Role.LIGHT:
+		if sees and reach < 3.5 and elevation < 1.5:
+			path.clear()
+		elif Fx.clock >= _route_at:
+			_route_at = Fx.clock + 0.65
+			go(contact_pos)
+	elif Fx.clock >= _route_at:
+		_route_at = Fx.clock + 1.2
+		# Support makes a small step back if cornered, rather than joining the rush.
+		if sees and reach > 0.1 and reach < 8.0 and elevation < 1.7:
+			var back := global_position - flat.normalized() * 2.5
+			if nav.walkable(back) and back.distance_to(post) < 8.0:
+				go(back)
+	return true
 
 ## Somewhere nearby that the threat cannot see. Holding cover prefers a spot with a way to peek.
 func find_cover(peek := false) -> Vector3:
@@ -612,14 +743,25 @@ func _shoot(delta: float) -> void:
 		return
 	if burst_left <= 0:
 		burst_left = randi_range(2, 4)
+		match role:
+			Role.SNIPER, Role.BOMBER: burst_left = 1
+			Role.HEAVY: burst_left = 5
+			Role.LIGHT: burst_left = 3
 	burst_left -= 1
 	shoot_wait = 0.16 if burst_left > 0 else randf_range(0.6, 1.1)
+	match role:
+		Role.SNIPER: shoot_wait = 2.35
+		Role.HEAVY: shoot_wait = 0.19 if burst_left > 0 else 1.55
+		Role.LIGHT: shoot_wait = 0.13 if burst_left > 0 else 0.95
+		Role.BOMBER: shoot_wait = 1.5
 	_recoil = 1.0
 	var from := _gun_tip.global_position
-	var aim: Vector3 = player.eye() - Vector3.UP * 0.35 if sees else squad.last_known + Vector3(randf_range(-0.5, 0.5), 1.1, randf_range(-0.5, 0.5))
+	var aim: Vector3 = player.eye() - Vector3.UP * 0.35 if sees else (contact_pos if role != Role.STANDARD else squad.last_known) + Vector3(randf_range(-0.5, 0.5), 1.1, randf_range(-0.5, 0.5))
 	var d := from.distance_to(aim)
 	var moving := Vector2(player.velocity.x, player.velocity.z).length()
 	var chance := clampf(0.85 - d * 0.03 - moving * 0.07 - player.crouch * 0.1 - absf(player.lean) * 0.15, 0.12, 0.8)
+	if role == Role.SNIPER:
+		chance = clampf(0.83 - d * 0.008 - moving * 0.10, 0.12, 0.75)
 	var space := get_world_3d().direct_space_state
 	# No shooting through a muzzle that has poked into cover.
 	if not space.intersect_ray(PhysicsRayQueryParameters3D.create(head(), from, 1)).is_empty():
@@ -632,7 +774,7 @@ func _shoot(delta: float) -> void:
 	if sees and hit.get("collider") == player:
 		if player.has_method("hit_from"):
 			player.hit_from(from)
-		player.take_damage(7.0)
+		player.take_damage(ROLE_DAMAGE.get(role, 7.0))
 	Fx.tracer(from, hit.position if hit else aim, Color(1.0, 0.2, 0.12))
 	Net.droid_fired(from, hit.position if hit else aim)
 	Fx.play("blaster", from, -3.0)
@@ -753,7 +895,9 @@ func _springs(delta: float) -> void:
 func _aim_point() -> Vector3:
 	if sees and player != null:
 		return player.eye() - Vector3.UP * 0.35
-	if squad != null and state in [S.ENGAGE, S.COVER] and squad.has_contact():
+	if role != Role.STANDARD and state in [S.ENGAGE, S.COVER] and Fx.clock - contact_at < 8.0:
+		return contact_pos + Vector3.UP * 1.2
+	if role == Role.STANDARD and squad != null and state in [S.ENGAGE, S.COVER] and squad.has_contact():
 		return squad.last_known + Vector3.UP * 1.2
 	return global_position + facing * 6.0 + Vector3.UP * 1.1
 

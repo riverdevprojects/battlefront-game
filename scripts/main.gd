@@ -15,6 +15,18 @@ const Puppet := preload("res://scripts/puppet.gd")
 const Grenade := preload("res://scripts/grenade.gd")
 const Screens := preload("res://scripts/screens.gd")
 const BOTS := 8
+# Tehran's hand-placed posts: a rooftop and nearby street, or two outdoor ground posts.
+# The first four pairs are spread out for the eight-slot Team vs Bots roster.
+const TEHRAN_PAIRS := [
+	[9, 22, Droid.Role.SNIPER, Droid.Role.LIGHT],
+	[18, 23, Droid.Role.HEAVY, Droid.Role.BOMBER],
+	[14, 19, Droid.Role.SNIPER, Droid.Role.LIGHT],
+	[29, 31, Droid.Role.HEAVY, Droid.Role.BOMBER],
+	[3, 17, Droid.Role.SNIPER, Droid.Role.LIGHT],
+	[34, 24, Droid.Role.HEAVY, Droid.Role.BOMBER],
+	[33, 16, Droid.Role.HEAVY, Droid.Role.BOMBER],
+	[35, 21, Droid.Role.SNIPER, Droid.Role.LIGHT],
+]
 const TITLES := {"temple": "FLOODED TEMPLE", "ramen": "NIGHT SHIFT", "tehran": "TEHRAN ROOFTOPS"}
 
 ## Which map to load. M cycles them. Start on one with: godot --path . -- --map=tehran
@@ -100,6 +112,7 @@ func _ready() -> void:
 	_fence()
 	squad = Squad.new()
 	squad.nav = nav
+	squad.specialists = map == "tehran"
 	player = Player.new()
 	player.process_mode = Node.PROCESS_MODE_PAUSABLE
 	player.position = level.player_spawn
@@ -115,17 +128,12 @@ func _ready() -> void:
 		_walls[i].set_meta("net_id", i)
 	var coop: bool = online and Net.vs_droids()
 	var mirrored: bool = coop and not Net.is_host()
-	for s in ([] if online and not coop else (_bot_team() if online and Net.mode == "bots" else level.droid_spawns)):
+	var posts := _droid_posts(online and Net.mode == "bots") if not online or coop else []
+	for post in posts:
 		var d = Puppet.new() if mirrored else Droid.new()
 		if mirrored:
 			d.index = droids.size()
-		d.process_mode = Node.PROCESS_MODE_PAUSABLE
-		d.nav = nav
-		d.squad = squad
-		d.player = player
-		d.position = s[0]
-		d.patrol = s[1]
-		d.facing = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
+		_setup_droid(d, post)
 		add_child(d)
 		droids.append(d)
 		d.destroyed.connect(_on_destroyed)
@@ -198,13 +206,43 @@ func _warm_up() -> void:
 		Fx.tracer(at, at + cam.global_transform.basis.x, colour)
 	Fx.flash(at, Color(1.0, 0.7, 0.35), 0.01, 1.0, 0.1)
 
-## Team vs Bots fields a team, not the whole garrison: posts spread evenly over the map.
-func _bot_team() -> Array:
+## Both machines derive identical slot roles and posts. No random selection here.
+func _droid_posts(bot_team: bool) -> Array:
 	var posts: Array = level.droid_spawns
-	var out: Array = []
-	for i in mini(BOTS, posts.size()):
-		out.append(posts[i * posts.size() / mini(BOTS, posts.size())])
-	return out
+	var by_index := {}
+	if map == "tehran":
+		for i in TEHRAN_PAIRS.size():
+			var pair: Array = TEHRAN_PAIRS[i]
+			for j in 2:
+				var n: int = pair[j]
+				var partner: Vector3 = posts[pair[1 - j]][0]
+				var at: Vector3 = posts[n][0]
+				var toward := partner - at
+				toward.y = 0.0
+				by_index[n] = [posts[n], pair[2 + j], i, toward.normalized()]
+	var indices: Array = range(posts.size())
+	if bot_team:
+		indices = []
+		if map == "tehran":
+			for pair in TEHRAN_PAIRS.slice(0, BOTS / 2):
+				indices.append_array(pair.slice(0, 2))
+		else:
+			var count := mini(BOTS, posts.size())
+			for i in count:
+				indices.append(i * posts.size() / count)
+	return indices.map(func(i): return by_index.get(i, [posts[i], Droid.Role.STANDARD, -1, Vector3.ZERO]))
+
+func _setup_droid(d, post: Array) -> void:
+	d.process_mode = Node.PROCESS_MODE_PAUSABLE
+	d.nav = nav
+	d.squad = squad
+	d.player = player
+	d.position = post[0][0]
+	d.patrol = post[0][1]
+	d.role = post[1]
+	d.pair_id = post[2]
+	d.post = d.position
+	d.facing = post[3] if post[3] != Vector3.ZERO else Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)
 
 ## Blue starts where the solo game does; orange as far from there as the map goes.
 func _team_spawns() -> Array:
@@ -274,31 +312,26 @@ func droid_snapshot() -> PackedFloat32Array:
 		out.append_array(PackedFloat32Array([p.x, p.y, p.z, atan2(d.facing.x, d.facing.z), d.state if d.health > 0.0 else -1.0, 1.0 if d.sees else 0.0]))
 	return out
 
-## Team vs Bots: a fresh droid in place of a destroyed one, at the post furthest from us.
+## Team vs Bots: replace a destroyed droid. Specialists return to their paired posts.
 func revive_droid(index: int) -> void:
 	if index < 0 or index >= droids.size() or droids[index].health > 0.0:
 		return
 	var old = droids[index]
-	var post: Array = level.droid_spawns[0]
-	var best := -1.0
-	for s in level.droid_spawns:
-		var near: float = s[0].distance_to(player.global_position)
-		for a in avatars.values():
-			near = minf(near, s[0].distance_to(a.global_position))
-		# A little chance in it, so they don't all come back through one door.
-		near = minf(near, 30.0) + randf() * 8.0
-		if near > best:
-			best = near
-			post = s
+	var post: Array = _droid_posts(true)[index]
+	if old.role == Droid.Role.STANDARD:
+		var best := -1.0
+		for s in level.droid_spawns:
+			var near: float = s[0].distance_to(player.global_position)
+			for a in avatars.values():
+				near = minf(near, s[0].distance_to(a.global_position))
+			near = minf(near, 30.0) + randf() * 8.0
+			if near > best:
+				best = near
+				post[0] = s
 	var d = old.get_script().new()
 	if "index" in old:
 		d.index = index
-	d.process_mode = Node.PROCESS_MODE_PAUSABLE
-	d.nav = nav
-	d.squad = squad
-	d.player = player
-	d.position = post[0]
-	d.patrol = post[1]
+	_setup_droid(d, post)
 	old.queue_free()
 	add_child(d)
 	droids[index] = d
@@ -312,7 +345,7 @@ func hunt() -> void:
 		return
 	for i in droids.size():
 		var d = droids[i]
-		if d.health > 0.0 and d.state == d.S.PATROL:
+		if d.health > 0.0 and d.state == d.S.PATROL and d.role in [Droid.Role.STANDARD, Droid.Role.LIGHT]:
 			d.set_state(d.S.INVESTIGATE)
 			d.go(nav.ground(up[i % up.size()].global_position))
 
@@ -335,9 +368,10 @@ func apply_wall(op: Array) -> void:
 		_walls[op[0]].damage(op[2], op[3])
 	Net.applying = false
 
-func show_grenade(pos: Vector3, vel: Vector3) -> void:
+func show_grenade(pos: Vector3, vel: Vector3, fuse: float) -> void:
 	var g := Grenade.new()
 	g.harmless = true
+	g.fuse = fuse
 	add_child(g)
 	g.global_position = pos
 	g.linear_velocity = vel

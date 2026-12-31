@@ -7,11 +7,13 @@ const RADIO := 18.0
 const NOISE_CAP := 3  # in a crowd, only the closest few go to look at a noise
 const RADIO_CAP := 4  # and only this many are called in on a sighting
 const SHOOTERS := 4  # most that may fire at once when there is a crowd
+const Droid := preload("res://scripts/droid.gd")
 const Grenade := preload("res://scripts/grenade.gd")
 
 var droids: Array = []
 var targets: Array = []  # co-op: every player, on the host
 var nav
+var specialists := false
 var last_known := Vector3.ZERO
 var last_seen_at := -100.0
 var hot_spots: Array[Vector3] = []
@@ -38,11 +40,15 @@ func report(pos: Vector3, spotter) -> void:
 	var fresh := not has_contact()
 	last_known = nav.ground(pos)
 	last_seen_at = Fx.clock
+	if spotter.role != Droid.Role.STANDARD:
+		spotter.note_contact(last_known)
+		for d in droids:
+			if d != spotter and d.health > 0.0 and d.pair_id == spotter.pair_id and d.global_position.distance_to(spotter.global_position) <= RADIO + 4.0 and not (d.sees and d.awareness >= 1.0):
+				d.note_contact(last_known)
 	if not fresh:
 		return
 	_remember(last_known)
-	_next_grenade = maxf(_next_grenade, Fx.clock + 6.0)
-	var near: Array = droids.filter(func(d): return d != spotter and d.health > 0.0 and not d.sees and d.global_position.distance_to(spotter.global_position) <= (RADIO if crowd() else 16.0))
+	var near: Array = droids.filter(func(d): return d != spotter and d.role == Droid.Role.STANDARD and d.health > 0.0 and not d.sees and d.global_position.distance_to(spotter.global_position) <= (RADIO if crowd() else 16.0))
 	near.sort_custom(func(a, b): return a.global_position.distance_to(last_known) < b.global_position.distance_to(last_known))
 	if crowd():
 		near = near.slice(0, RADIO_CAP)
@@ -95,7 +101,7 @@ func fallen(victim, dir: Vector3) -> void:
 	var source: Vector3 = nav.ground(victim.global_position - Vector3(dir.x, 0, dir.z).normalized() * 8.0)
 	var sent := 0
 	for d in droids:
-		if d != victim and d.health > 0.0 and d.state == d.S.PATROL and d.global_position.distance_to(victim.global_position) < 10.0:
+		if d != victim and d.role in [Droid.Role.STANDARD, Droid.Role.LIGHT] and d.health > 0.0 and d.state == d.S.PATROL and d.global_position.distance_to(victim.global_position) < 10.0:
 			if crowd() and sent >= 2:
 				break
 			sent += 1
@@ -117,35 +123,49 @@ func may_fire(d) -> bool:
 	if not crowd():
 		return true
 	for k in _firing.keys():
-		if _firing[k] < Fx.clock or k.health <= 0.0:
+		if not is_instance_valid(k) or _firing[k] < Fx.clock or k.health <= 0.0:
 			_firing.erase(k)
 	if not _firing.has(d) and _firing.size() >= SHOOTERS:
 		return false
 	_firing[d] = Fx.clock + 1.0
 	return true
 
-## When you have ducked out of sight, one droid lobs a grenade after you. Big fights only.
-func flush(d) -> void:
-	var hidden := Fx.clock - last_seen_at
-	if not crowd() or Fx.clock < _next_grenade or hidden < 3.0 or hidden > 8.0:
-		return
-	var from: Vector3 = d.head()
-	var to := last_known + Vector3.UP * 0.2
+## A bomber uses its pair's last confirmed location, not the hidden player's live position.
+func flush(d) -> bool:
+	if not specialists or d.role != Droid.Role.BOMBER or Fx.clock < _next_grenade:
+		return false
+	var hidden: float = Fx.clock - d.contact_at
+	if d.sees or hidden < 1.1 or hidden > 7.5:
+		return false
+	var from: Vector3 = d.head() + d.facing * 0.16
+	var to: Vector3 = d.contact_pos + Vector3.UP * 0.26
 	var reach := from.distance_to(to)
-	if reach < 6.0 or reach > 14.0:
-		return
-	# The throw has to clear walls and ceilings: check up, over and down.
-	var top := (from + to) * 0.5 + Vector3.UP * 2.2
+	if reach < 4.5 or reach > 17.0:
+		return false
 	var space: PhysicsDirectSpaceState3D = d.get_world_3d().direct_space_state
-	if not space.intersect_ray(PhysicsRayQueryParameters3D.create(from, top, 1)).is_empty():
-		return
-	_next_grenade = Fx.clock + 18.0
-	var g := Grenade.new()
-	g.fuse = 2.4
-	d.get_parent().add_child(g)
-	g.global_position = from
-	var air := clampf(reach / 9.0, 0.8, 1.5)
-	g.linear_velocity = (to - from) / air + Vector3.UP * 0.5 * 9.8 * air
-	g.hostile = true
-	Net.grenade(from, g.linear_velocity)
-	Fx.play("chirp", from, 2.0)
+	# Try a low in-game arc before a high one. Obstructions along either half cancel the throw.
+	var gravity := Vector3.DOWN * float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+	for air in [clampf(reach / 12.0, 0.65, 1.35), clampf(reach / 9.0, 0.95, 1.7)]:
+		var travel: Vector3 = (to - from) / air - gravity * (0.5 * air)
+		var prev := from
+		var blocked := false
+		for i in range(1, 13):
+			var t: float = air * i / 12.0
+			var next := from + travel * t + gravity * (0.5 * t * t)
+			if not space.intersect_ray(PhysicsRayQueryParameters3D.create(prev, next, 1)).is_empty():
+				blocked = true
+				break
+			prev = next
+		if blocked:
+			continue
+		_next_grenade = Fx.clock + 4.8
+		var g := Grenade.new()
+		g.fuse = air + 0.55
+		g.hostile = true
+		d.get_parent().add_child(g)
+		g.global_position = from
+		g.linear_velocity = travel
+		Net.grenade(from, travel, g.fuse)
+		Fx.play("chirp", from, 2.0)
+		return true
+	return false
