@@ -120,6 +120,15 @@ func _run() -> void:
 	crate.position = Vector3(8.5, 1.5, 11.4)
 	await frames(3)
 	player.health = 100.0
+	# Movement checks need a live player and a clear street: droids wander to random spots.
+	for d in game.droids:
+		d.set_physics_process(false)
+		d.collision_layer = 0
+	# He may have been shot earlier in this run, which brings up the end screen and pauses.
+	game.result = ""
+	if game.pause_menu != null:
+		game.close_pause()
+		paused = false
 	player.alive = true
 	for i in 60:
 		spot.shoot_wait = 0.0
@@ -163,6 +172,11 @@ func _run() -> void:
 	# Slide from a sprint, and from a jump.
 	for d in game.droids:
 		d.set_physics_process(false)
+	# He may have been shot earlier in this run, which brings up the end screen and pauses.
+	game.result = ""
+	if game.pause_menu != null:
+		game.close_pause()
+		paused = false
 	player.alive = true
 	player.health = 100.0
 	player.view.visible = true
