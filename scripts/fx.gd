@@ -145,12 +145,13 @@ func box(parent: Node, size: Vector3, pos: Vector3, material: Material) -> MeshI
 	parent.add_child(mi)
 	return mi
 
-func tracer(a: Vector3, b: Vector3, color: Color) -> void:
+## A bolt from a to b. Defaults are every gun's: a 2.5 m streak at 140 m/s, gone within 0.2 s.
+func tracer(a: Vector3, b: Vector3, color: Color, length := 2.5, width := 0.015, speed := 140.0) -> void:
 	if not is_instance_valid(world) or a.distance_to(b) < 0.6:
 		return
 	var mi := MeshInstance3D.new()
 	var m := BoxMesh.new()
-	m.size = Vector3(0.015, 0.015, minf(a.distance_to(b), 2.5))
+	m.size = Vector3(width, width, minf(a.distance_to(b), length))
 	mi.mesh = m
 	mi.material_override = mat(color, 0.5, 0.0, 4.0)
 	world.add_child(mi)
@@ -159,8 +160,24 @@ func tracer(a: Vector3, b: Vector3, color: Color) -> void:
 	mi.global_position = a + dir * half
 	mi.look_at(mi.global_position + dir, Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT)
 	var tw := mi.create_tween()
-	tw.tween_property(mi, "global_position", b - dir * half, clampf(a.distance_to(b) / 140.0, 0.02, 0.2))
+	tw.tween_property(mi, "global_position", b - dir * half, clampf(a.distance_to(b) / speed, 0.02, 28.0 / speed))
 	tw.tween_callback(mi.queue_free)
+
+const DROID_BOLT := Color(1.0, 0.2, 0.12)  # same material as the warm-up's, so no first-shot hitch
+const SNIPER_TRACER := {"length": 7.0, "width": 0.04, "speed": 70.0}
+
+## One droid shot as everyone sees and hears it: the host (Droid._shoot) and every joining
+## player (Net._droid_fired) both draw it here. A sniper's is a loud crack and a long, thick,
+## slower streak; every other droid fires the stock blaster bolt.
+func droid_shot(from: Vector3, to: Vector3, sniper: bool) -> void:
+	if sniper:
+		tracer(from, to, DROID_BOLT, SNIPER_TRACER.length, SNIPER_TRACER.width, SNIPER_TRACER.speed)
+		play("sniper", from, 0.0)
+		flash(from, Color(1.0, 0.2, 0.1), 3.0, 5.0, 0.12)
+	else:
+		tracer(from, to, DROID_BOLT)
+		play("blaster", from, -3.0)
+		flash(from, Color(1.0, 0.2, 0.1), 1.5, 3.0, 0.08)
 
 func burst(pos: Vector3, color: Color, count: int, speed: float, size := 0.05, life := 0.5) -> void:
 	if not is_instance_valid(world):

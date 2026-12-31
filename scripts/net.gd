@@ -8,7 +8,7 @@ const Screens := preload("res://scripts/screens.gd")
 
 const PORT := 24565
 const BEACON_PORT := 24566  # hosts announce their room here on the local network
-const VERSION := 6  # bump when two copies would no longer understand each other
+const VERSION := 7  # bump when two copies would no longer understand each other
 const BOT_KILLS := 25
 const TEAMS := ["BLUE", "ORANGE"]
 const COLOURS := [Color(0.25, 0.6, 1.0), Color(1.0, 0.55, 0.1)]
@@ -32,6 +32,7 @@ var match_seed := 1
 var applying := false
 var _send := 0.0
 var _round_over := false
+var _resume := Callable()  # host: the next round or match, held while a team is empty
 var _match_id := 0
 var _droid_send := 0.0
 var rooms := {}  # address -> what that host last announced, for the room list
@@ -93,6 +94,7 @@ func leave(why := "") -> void:
 	taken = []
 	banner_time = 0.0
 	status = why
+	_resume = Callable()
 	_match_id += 1
 	changed.emit()
 
@@ -240,6 +242,7 @@ func _hello(who: String, version := 0) -> void:
 	_share()
 	if in_match:
 		_start.rpc_id(id, map, mode, match_seed, players, score, wall_log, taken)
+		_try_resume()
 
 func _share() -> void:
 	_sync.rpc(players, map, mode, score)
@@ -304,6 +307,7 @@ func start_match() -> void:
 	wall_log = []
 	taken = []
 	_round_over = false
+	_resume = Callable()
 	_match_id += 1
 	for p in players.values():
 		p.kills = 0
@@ -427,31 +431,70 @@ func _died(killer: int) -> void:
 	else:
 		_check_round()
 
+## Host only: end the elimination round once a side is wiped out or has quit. Runs on every
+## death, leave and kick; _round_over makes sure a round is scored once.
 func _check_round() -> void:
-	if _round_over or not in_match or not mode in ["elim", "duel"] or count(0) == 0 or count(1) == 0:
+	if _round_over or not in_match or not multiplayer.is_server() or not mode in ["elim", "duel"]:
 		return
+	var left := [count(0), count(1)]
+	if left[0] == 0 and left[1] == 0:
+		return  # nobody to award it to
 	var up := [count(0, true), count(1, true)]
-	if up[0] > 0 and up[1] > 0:
+	var winner := -1
+	var why := ""
+	if left[0] == 0 or left[1] == 0:
+		winner = 0 if left[0] > 0 else 1   # the other team quit: no one is left to fight
+		why = ": %s left" % TEAMS[1 - winner]
+	elif up[0] > 0 and up[1] > 0:
 		return
+	elif up[0] + up[1] > 0:
+		winner = 0 if up[0] > 0 else 1
 	_round_over = true
-	if up[0] + up[1] > 0:
-		var winner := 0 if up[0] > 0 else 1
+	if winner >= 0:
 		score[winner] += 1
-		_say.rpc("%s wins the round" % TEAMS[winner])
+		_say.rpc("%s wins the round%s" % [TEAMS[winner], why])
 	_share()
 	if score.max() >= ROUNDS_TO_WIN:
 		_finish()
 	else:
-		_later(4.0, func():
-			_round_over = false
-			for id in players:
-				_respawn_one(id))
+		_later(4.0, _next_round)
+
+## Host: everyone back up for the next elimination round, once both teams have someone.
+func _next_round() -> void:
+	if blocker() != "":
+		_wait_for_players(_next_round)
+		return
+	_round_over = false
+	for id in players:
+		_respawn_one(id)
 
 func _finish() -> void:
 	_round_over = true
 	_share()
 	_say.rpc("%s TEAM WINS  %d - %d" % [TEAMS[0 if score[0] > score[1] else 1], score[0], score[1]])
-	_later(8.0, start_match)
+	_later(8.0, _restart)
+
+## Host: the next match after a win. With a side empty, start_match would refuse and leave
+## everyone in the finished one, so hold it until someone joins.
+func _restart() -> void:
+	if blocker() != "":
+		_wait_for_players(_restart)
+	else:
+		start_match()
+
+## A team is empty: no round can be played. Hold here (still _round_over, so no damage or
+## score) until a joining player fills it in (_hello -> _try_resume).
+func _wait_for_players(then: Callable) -> void:
+	_resume = then
+	_say.rpc("Waiting for a player on each team")
+
+func _try_resume() -> void:
+	if not in_match or not _resume.is_valid() or blocker() != "":
+		return
+	var then := _resume
+	_resume = Callable()
+	_say.rpc("New match in a moment" if then == _restart else "Next round in a moment")
+	_later(4.0, then)   # time for the newcomer to load; `then` checks the teams again
 
 # --- co-op: the host runs the droids ------------------------------------------------------
 
@@ -524,16 +567,14 @@ func _droid_hurt(amount: float) -> void:
 		game.last_attacker = 0
 		game.player.take_damage(amount)
 
-func droid_fired(from: Vector3, to: Vector3) -> void:
+func droid_fired(from: Vector3, to: Vector3, sniper := false) -> void:
 	if in_match and vs_droids():
-		_droid_fired.rpc(from, to)
+		_droid_fired.rpc(from, to, sniper)
 
 @rpc("authority", "unreliable")
-func _droid_fired(from: Vector3, to: Vector3) -> void:
+func _droid_fired(from: Vector3, to: Vector3, sniper: bool) -> void:
 	if is_instance_valid(game):
-		Fx.tracer(from, to, Color(1.0, 0.2, 0.12))
-		Fx.play("blaster", from, -3.0)
-		Fx.flash(from, Color(1.0, 0.2, 0.1), 1.5, 3.0, 0.08)
+		Fx.droid_shot(from, to, sniper)
 		# A bolt that ends on us: show which side it came from.
 		if game.player.alive and to.distance_to(game.player.global_position + Vector3.UP) < 1.3:
 			game.player.hit_from(from)

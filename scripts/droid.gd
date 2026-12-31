@@ -1244,10 +1244,9 @@ func _shoot(delta: float) -> void:
 		if player.has_method("hit_from"):
 			player.hit_from(from)
 		player.take_damage(ROLE_DAMAGE.get(role, 7.0))
-	Fx.tracer(from, hit.position if hit else aim, Color(1.0, 0.2, 0.12))
-	Net.droid_fired(from, hit.position if hit else aim)
-	Fx.play("blaster", from, -3.0)
-	Fx.flash(from, Color(1.0, 0.2, 0.1), 1.5, 3.0, 0.08)
+	var end: Vector3 = hit.position if hit else aim
+	Fx.droid_shot(from, end, role == Role.SNIPER)
+	Net.droid_fired(from, end, role == Role.SNIPER)
 
 func take_hit(damage: float, point: Vector3, dir: Vector3) -> void:
 	if health <= 0.0:
