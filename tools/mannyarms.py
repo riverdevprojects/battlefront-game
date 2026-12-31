@@ -41,7 +41,10 @@ def ours(i):
     if not under(i, "upperarm_r"):
         return None
     if not under(i, "hand_r"):
-        return "arm"
+        # One game bone per stretch of the arm, so the forearm can twist gradually.
+        if not under(i, "lowerarm_r"):
+            return "upper"
+        return {"lowerarm_twist_01_r": "wr", "lowerarm_twist_02_r": "mid"}.get(n, "fore")
     for f, finger in enumerate(["index", "middle", "ring", "pinky"]):
         for k in range(3):
             if n.startswith("%s_0%d" % (finger, k + 1)):
@@ -80,27 +83,6 @@ def to_hand(p):
     return Vector((d.dot(x), d.dot(y), d.dot(z))) * 0.01
 
 
-elbow = to_hand(where["lowerarm_r"]).normalized()
-straight = elbow.rotation_difference(Vector((0, 0, 1)))
-
-
-# Epic's bind pose has a bent elbow. One bone drives the whole arm here, so a bent elbow would
-# stick out in whatever direction the hand is rolled: straighten the upper arm onto the forearm.
-ELBOW = to_hand(where["lowerarm_r"])
-unbend = (to_hand(where["upperarm_r"]) - ELBOW).rotation_difference(ELBOW)
-
-
-def straighten(p, up):
-    return p.lerp(ELBOW + unbend @ (p - ELBOW), up)
-
-
-def upper(v):
-    """How much of a vertex follows the upper arm rather than the forearm or hand."""
-    return upw.get(v, 0.0) / sum(vw[v].values())
-
-
-def posed(p, share):
-    return p.lerp(straight @ p, share)
 
 
 pos, tris = {}, []
@@ -110,8 +92,7 @@ for t in data["triangles"].tolist():
 used = sorted({i for t in tris for i in t})
 index = {v: n for n, v in enumerate(used)}
 for v in used:
-    share = vw[v].get("arm", 0.0) / sum(vw[v].values())
-    pos[v] = posed(straighten(to_hand(verts[v].tolist()), upper(v)), share)
+    pos[v] = to_hand(verts[v].tolist())
 
 
 def B(g):
@@ -134,7 +115,6 @@ for t in tris:
         parent[find(v)] = find(t[0])
 shells = Counter(find(t[0]) for t in tris)
 print("verts", len(used), "tris", len(tris), "shells", len(shells), shells.most_common(30))
-print("elbow bend removed %.0f deg" % np.degrees(unbend.angle))
 print("length to elbow %.3f, hand %.3f" % (to_hand(where["lowerarm_r"]).length, to_hand(where["middle_01_r"]).length))
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -150,7 +130,7 @@ print("winding", agree, winding)
 faces = [[index[t[i]] for i in winding] for t in tris]
 me.from_pydata([B(pos[v]) for v in used], [], faces)
 assert len(me.polygons) == len(tris), "triangles were dropped"
-order = ["hand"] + ["f%d_%d" % (f, k) for f in range(4) for k in range(3)] + ["t%d" % k for k in range(3)] + ["arm"]
+order = ["hand"] + ["f%d_%d" % (f, k) for f in range(4) for k in range(3)] + ["t%d" % k for k in range(3)] + ["wr", "mid", "fore", "upper"]
 ARMY = os.environ.get("STOCK") != "1"   # STOCK=1 builds the plain mannequin look
 # Army paint keeps Epic's mesh and only changes what each of its pieces is made of.
 for name in (["glove_fabric", "glove_armor", "sleeve"] if ARMY else ["manny_shell", "manny_joint"]):
@@ -164,8 +144,7 @@ for n, t in zip(keep_t, tris):
         v = t[c]
         d = Vector(corner[n][c].tolist())
         g = Vector((d.dot(x), d.dot(y), d.dot(z)))
-        share = vw[v].get("arm", 0.0) / sum(vw[v].values())
-        normals.append(B(posed(g.lerp(unbend @ g, upper(v)), share)).normalized())
+        normals.append(B(g).normalized())
 # The pieces of the right arm, by triangle count: palm, elbow and finger pads are the dark
 # parts of the stock mannequin; the two long plates are the arm itself.
 JOINTS, ARMS = {2352, 1668, 334, 320}, {4093, 2544, 2742}
@@ -213,7 +192,11 @@ pts.append(pts[2] + (pts[2] - pts[1]) * 0.8)
 for k in range(3):
     joint["t%d" % k] = (pts[k], pts[k + 1])
 joint["hand"] = (Vector(), Vector((0, 0, -0.06)))
-joint["arm"] = (Vector(), Vector((0, 0, 0.25)))
+ELBOW = to_hand(where["lowerarm_r"])
+joint["wr"] = (to_hand(where["lowerarm_twist_01_r"]), Vector())
+joint["mid"] = (to_hand(where["lowerarm_twist_02_r"]), to_hand(where["lowerarm_twist_01_r"]))
+joint["fore"] = (ELBOW, to_hand(where["lowerarm_twist_02_r"]))
+joint["upper"] = (to_hand(where["upperarm_r"]), ELBOW)
 
 arm = bpy.data.armatures.new("rig")
 rig = bpy.data.objects.new("rig", arm)
@@ -225,8 +208,7 @@ for n in order:
     e = arm.edit_bones.new(n)
     e.head, e.tail = B(joint[n][0]), B(joint[n][1])
     made[n] = e
-made["arm"].parent = made["hand"]
-for n in order[1:-1]:
+for n in order[1:-4]:   # the four arm bones stand alone: the game places each one
     k = int(n[-1])
     made[n].parent = made["hand" if k == 0 else n[:-1] + str(k - 1)]
 bpy.ops.object.mode_set(mode="OBJECT")

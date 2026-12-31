@@ -42,9 +42,10 @@ const RECOIL := [Vector3(0.6, 1.1, 0.25), Vector3(1.0, 1.9, 0.4), Vector3(1.6, 3
 const BLOWBACK := [0.028, 0.03, 0.0, 0.032]
 const RACK := [0.065, 0.085, 0.075, 0.036]
 ## Where each forearm heads (from the wrist) toward an elbow that stays off screen.
-const ELBOW_R := [Vector3(0.08, -0.09, 0.3), Vector3(0.08, -0.09, 0.3), Vector3(0.08, -0.09, 0.3), Vector3(0.1, -0.12, 0.28)]
+const ELBOW_R := [Vector3(0.1, -0.13, 0.3), Vector3(0.1, -0.13, 0.3), Vector3(0.1, -0.13, 0.3), Vector3(0.12, -0.15, 0.28)]
+const SHOULDER := [Vector3(0.11, -0.24, 0.42), Vector3(-0.38, -0.24, 0.42)]   # rig space
 const ELBOW_REACH := Vector3(-0.1, -0.4, -0.03)
-const ELBOW_L := [Vector3(-0.31, -0.19, 0.17), Vector3(-0.22, -0.2, 0.17), Vector3(-0.22, -0.2, 0.2), Vector3(-0.17, -0.14, 0.25)]
+const ELBOW_L := [Vector3(-0.2, -0.17, 0.24), Vector3(-0.2, -0.19, 0.22), Vector3(-0.2, -0.19, 0.24), Vector3(-0.17, -0.16, 0.26)]
 const CURL_MAX := [1.45, 1.6, 1.2]
 const THUMB_MAX := [0.35, 0.65, 0.75]
 const L_CURL := [0.62, 0.55, 0.5, 0.8]
@@ -417,10 +418,12 @@ func _place_hand(h: int, xf: Transform3D, curl: float, index: float, thumb: floa
 	var off: Vector3 = ELBOW_R[current] if h == 0 else ELBOW_L[current]
 	var reach := _reach if h == 1 else 0.0
 	off = off.normalized().slerp(ELBOW_REACH.normalized(), reach) * off.length()
-	var local := xf.basis.inverse() * off
-	if h == 1:
-		local.x = -local.x   # the left hand is the right one mirrored
-	_skeletons[h].aim_arm(local, lerpf(1.1, 2.3, reach))
+	var side := 1.0 if h == 0 else -1.0
+	var mirror := Vector3(side, 1.0, 1.0)   # the left hand is the right one mirrored
+	var inv := xf.basis.orthonormalized().inverse()
+	var shoulder: Vector3 = inv * (SHOULDER[h] - xf.origin) * mirror
+	var back := inv * Vector3(0.6 * side, 1.0, 0.1) * mirror
+	_skeletons[h].aim_arm(inv * off * mirror, back, shoulder, lerpf(0.6, 1.2, reach))
 
 # --- construction ------------------------------------------------------------------------
 
@@ -441,6 +444,27 @@ func _grip(left: bool, across: Vector3, back: Vector3, centre: Vector3, lift := 
 	var z := x.cross(y)
 	var b := Basis(x, y, z)
 	return Transform3D(b, centre - b * Vector3(0, -lift, -depth))
+
+## Turns a resting hand round the bar it holds until the wrist is close to straight with the
+## forearm that reaches it, so the arm never looks broken. What the bar cannot give, a small
+## tilt does.
+func _settle(xf: Transform3D, elbow: Vector3) -> Transform3D:
+	var centre := xf * Vector3(0, -0.037, -0.074)
+	var axis := xf.basis.x.normalized()
+	var fore := xf.basis * Vector3(0, 0.07, 0.997)
+	var best := 0.0
+	var cost := 100.0
+	for step in range(-14, 15):
+		var a := step * 0.08
+		var c := (Basis(axis, a) * fore).angle_to(elbow) + 0.2 * absf(a)
+		if c < cost:
+			cost = c
+			best = a
+	var turn := Basis(axis, best)
+	var left_over := (turn * fore).angle_to(elbow)
+	if left_over > 0.45:
+		turn = Basis((turn * fore).cross(elbow).normalized(), minf(left_over - 0.45, 0.5)) * turn
+	return Transform3D(turn * xf.basis, centre + turn * (xf.origin - centre))
 
 func _build(i: int) -> Node3D:
 	var g := Node3D.new()
@@ -511,6 +535,8 @@ func _build(i: int) -> Node3D:
 			_l_rest.append(_grip(true, d, Vector3(-1, -0.15, -0.35), top + d * 0.05 + Vector3(-0.012, 0, -0.02), 0.046, 0.075))
 			_l_mag.append(_grip(true, Vector3.DOWN, Vector3(-1, 0, 0.2), Vector3(0, -0.08, 0), 0.027, 0.06))
 			_l_handle.append(_grip(true, Vector3(0, 0, -1), Vector3(-0.25, 1, 0), Vector3(0, 0.03, -0.01), 0.043, 0.07))
+	_r_rest[i] = _settle(_r_rest[i], ELBOW_R[i])
+	_l_rest[i] = _settle(_l_rest[i], ELBOW_L[i])
 	mag.transform = mag_rest
 	_mag_rest.append(mag_rest)
 	_handle_rest.append(handle.transform)

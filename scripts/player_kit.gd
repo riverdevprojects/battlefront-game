@@ -37,19 +37,34 @@ class Hand extends RefCounted:
 		for k in 3:
 			_add("t%d" % k, (-to).cross(-dir).normalized())
 
-	## Points the forearm at the elbow, given in hand space. The wrist never bends past a
-	## human range, so the skin cannot pinch.
-	func aim_arm(dir: Vector3, limit := 1.1) -> void:
-		var z := dir.normalized()
-		var bend := Vector3.BACK.angle_to(z)
+	## Poses the arm in hand space. elbow is the way the forearm should leave the wrist, back
+	## the way the back of the forearm should face and shoulder where the upper arm heads.
+	## The wrist never bends more than limit, and its twist is spread along the forearm.
+	func aim_arm(elbow: Vector3, back: Vector3, shoulder: Vector3, limit := 0.6) -> void:
+		var bind := skel.get_bone_global_rest(skel.find_bone("fore")).origin
+		var from := bind.normalized()
+		var f := elbow.normalized()
+		var bend := from.angle_to(f)
 		if bend > limit:
-			z = Vector3.BACK.slerp(z, limit / bend).normalized()
-		var y := (Vector3.UP - z * z.y).normalized()
-		var turn := Basis(y.cross(z), y, z)
-		var b := skel.find_bone("arm")
-		var parent := skel.get_bone_global_rest(skel.get_bone_parent(b)).basis
-		var goal := parent.inverse() * turn * skel.get_bone_global_rest(b).basis
-		skel.set_bone_pose_rotation(b, goal.get_rotation_quaternion())
+			f = from.slerp(f, limit / bend).normalized()
+		var swing := Basis(Quaternion(from, f))
+		var now := swing * Vector3.UP
+		now -= f * now.dot(f)
+		var want := back - f * back.dot(f)
+		var twist := 0.0
+		if now.length() > 0.05 and want.length() > 0.05:
+			twist = clampf(now.signed_angle_to(want, f), -2.0, 2.0)
+		for part in [["wr", 0.12], ["mid", 0.5], ["fore", 0.85]]:
+			var b := skel.find_bone(part[0])
+			skel.set_bone_pose(b, Transform3D(Basis(f, twist * part[1]) * swing) * skel.get_bone_global_rest(b))
+		var u := skel.find_bone("upper")
+		var turn := Basis(f, twist) * swing
+		var joint := f * bind.length()
+		var was := (turn * (skel.get_bone_global_rest(u).origin - bind)).normalized()
+		var goes := (shoulder - joint).normalized()
+		if was.angle_to(goes) < 3.0:
+			turn = Basis(Quaternion(was, goes)) * turn
+		skel.set_bone_pose(u, Transform3D(turn, joint - turn * bind) * skel.get_bone_global_rest(u))
 
 	func _add(name: String, axis: Vector3) -> void:
 		var b := skel.find_bone(name)
