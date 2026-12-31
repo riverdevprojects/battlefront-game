@@ -41,7 +41,7 @@ func _draw() -> void:
 		if Net.banner_time > 0.0:
 			_text(Net.banner, Vector2(c.x, 110), 24, Color.WHITE, true)
 		if not player.alive:
-			_text("You are down. " + {"tdm": "Back in a moment.", "elim": "Back next round.", "coop": "Back shortly if a teammate survives."}[Net.mode], Vector2(c.x, c.y + 60), 24, Color.WHITE, true)
+			_text("You are down. " + {"tdm": "Back in a moment.", "elim": "Back next round.", "coop": "Back shortly if a teammate survives.", "bots": "Back in a moment.", "duel": "Back next round."}[Net.mode], Vector2(c.x, c.y + 60), 24, Color.WHITE, true)
 	if Fx.masked():
 		_text("NOISE COVER: move now", Vector2(c.x, 80), 26, Color(1.0, 0.75, 0.25), true)
 	if player.blocked and player.alive:
@@ -52,11 +52,11 @@ func _draw() -> void:
 			"Q / E lean    Right click aim    Left click fire    R reload",
 			"1 carbine    2 heavy rifle    3 sniper    4 sidearm", "G grenade    F stick breach charge, F again blows it", "",
 			"Shoot thin walls to make peek holes, or to make noise somewhere you are not.", "Explosions cover your footsteps for a couple of seconds.", "",
-			"Click to start.    H help    Esc menu    V lighter graphics if it stutters"]
+			"Click to start.    H help    Esc menu    V lighter graphics on/off"]
 		draw_rect(Rect2(c - Vector2(430, 225), Vector2(860, 460)), Color(0.02, 0.03, 0.05, 0.88))
 		for i in lines.size():
 			_text(lines[i], Vector2(c.x, c.y - 165 + i * 34), 28 if i == 0 else 20, Color.WHITE, true)
-	if game.result != "":
+	if game.result != "" and game.pause_menu == null:
 		draw_rect(Rect2(0, c.y - 80, size.x, 150), Color(0, 0, 0, 0.75))
 		_text(game.result, Vector2(c.x, c.y - 10), 48, Color.WHITE, true)
 		_text("Time %d s.  Press Enter to run it again." % int(game.elapsed), Vector2(c.x, c.y + 40), 22, Color.WHITE, true)
@@ -101,7 +101,7 @@ func _status() -> void:
 	draw_polyline([d + Vector2(0, -15), d + Vector2(15, 0), d + Vector2(0, 15), d + Vector2(-15, 0), d + Vector2(0, -15)], Color(1.0, 0.7, 0.2), 3.0)
 	draw_circle(d, 3.5, Color(1.0, 0.7, 0.2))
 	_text("OBJECTIVE", Vector2(mid - 126, 36), 14, Color(0.75, 0.78, 0.82))
-	_text("BLUE %d  :  %d ORANGE" % [Net.score[0], Net.score[1]] if game.online and Net.mode != "coop" else game.level.objective, Vector2(mid - 126, 60), 21)
+	_text("BLUE %d  :  %d ORANGE" % [Net.score[0], Net.score[1]] if game.online and not Net.vs_droids() else ("YOUR TEAM %d  :  %d DROIDS" % [Net.score[0], Net.score[1]] if game.online and Net.mode == "bots" else game.level.objective), Vector2(mid - 126, 60), 21)
 
 func _minimap() -> void:
 	var c := Vector2(size.x - 112, 112)
@@ -136,7 +136,7 @@ func _minimap() -> void:
 				var mate: Vector2 = put.call(Vector2(a.global_position.x, a.global_position.z))
 				if mate.length() < r - 6:
 					draw_circle(c + mate, 4.0, Net.COLOURS[team])
-		if Net.mode != "coop":
+		if not Net.vs_droids():
 			_text("YOU ARE " + Net.TEAMS[team], c + Vector2(0, r + 20), 16, Net.COLOURS[team], true)
 			return
 	_text("%d LEFT" % game.droids_left(), c + Vector2(0, r + 20), 16, Color.WHITE, true)

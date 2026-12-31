@@ -49,6 +49,29 @@ func coop(game) -> void:
 		check(await wait(func(): return game.player.health < 100.0), "droid damage reaches us (%.0f)" % game.player.health)
 		check(await wait(func(): return game.droids_left() == 0), "all destroyed here too")
 
+func bots(game) -> void:
+	check(game.droids.size() > 0, "droids are the other team (%d)" % game.droids.size())
+	check(net.team_of(net.my_id()) == 0, "both players share a side")
+	check(await wait(func(): return game.avatars.size() == 1), "the teammate is visible")
+	var first = game.droids[0]
+	if role == "host":
+		await wait(func(): return false, 3.0)
+		check(game.droids.any(func(d): return d.state != d.S.PATROL), "droids come looking for us")
+		first.take_hit(999.0, first.global_position + Vector3.UP, Vector3.FORWARD)
+		check(await wait(func(): return net.score[0] == 1), "a destroyed droid scores for us (%s)" % [net.score])
+		check(await wait(func(): return game.droids[0] != first and game.droids[0].health > 0.0, 12.0), "and it comes back")
+		check(game.squad.droids[0] == game.droids[0], "the squad knows the new one")
+		var me = game.player
+		me.take_damage(999.0)
+		check(await wait(func(): return net.score[1] >= 1), "our death scores for the droids (%s)" % [net.score])
+		check(await wait(func(): return me.alive, 8.0), "and we respawn")
+		await wait(func(): return false, 3.0)
+	else:
+		check(await wait(func(): return first.health <= 0.0), "the droid falls here too")
+		check(await wait(func(): return game.droids[0].health > 0.0, 12.0), "and returns here too")
+		check(net.score[0] >= 1, "score arrived (%s)" % [net.score])
+		await wait(func(): return false, 6.0)
+
 func _init() -> void:
 	_run()
 
@@ -63,15 +86,37 @@ func _run() -> void:
 		check(net.host(), "hosting")
 		check(await wait(func(): return net.players.size() == 2), "the other player joined")
 		net.set_options("tehran", mode)
+		if mode == "tdm":
+			check(await wait(func(): return net.count(0) == 2), "they can move to our team")
+			check(net.blocker() != "", "no start with an empty team")
+			check(await wait(func(): return net.count(1) == 1), "and back to the other")
 		await wait(func(): return false, 0.5)
 		net.start_match()
 	else:
 		await wait(func(): return false, 1.0)
-		net.join("127.0.0.1")
+		net.browse(true)
+		check(await wait(func(): return not net.rooms.is_empty(), 8.0), "the room shows up in the list")
+		if net.rooms.is_empty():
+			net.join("127.0.0.1")
+		else:
+			var address: String = net.rooms.keys()[0]
+			print("ROOM ", address, " ", net.rooms[address])
+			check(net.rooms.size() == 1, "listed once")
+			net.join(address)
+		if mode == "tdm":
+			check(await wait(func(): return net.players.size() == 2), "in the lobby")
+			net.join_team(0)
+			await wait(func(): return false, 1.0)
+			net.join_team(1)
 	check(await wait(func(): return net.in_match and is_instance_valid(net.game)), "the match loaded")
 	var game = net.game
 	if mode == "coop":
 		await coop(game)
+		print("FAILURES: %d" % fails)
+		quit()
+		return
+	if mode == "bots":
+		await bots(game)
 		print("FAILURES: %d" % fails)
 		quit()
 		return
@@ -98,11 +143,17 @@ func _run() -> void:
 		else:
 			check(await wait(func(): return net.players.values().all(func(p): return p.alive)), "a new round starts")
 		await wait(func(): return false, 2.0)
+		if mode == "tdm":
+			net.kick(net.players.keys().filter(func(id): return id != 1)[0])
+			check(net.players.size() == 1, "the host can kick")
+			await wait(func(): return false, 2.0)
 	else:
 		check(await wait(func(): return wall.cells.count(1) < before), "their hole shows here too")
 		check(await wait(func(): return not game.player.alive), "enough hits put us down")
 		check(await wait(func(): return game.player.alive and game.player.health == 100.0), "and we come back")
 		check(net.score[0] == 1, "score arrived (%s)" % [net.score])
+		if mode == "tdm":
+			check(await wait(func(): return not net.active and net.status.contains("removed")), "we are told we were removed (%s)" % net.status)
 		await wait(func(): return false, 3.0)
 	print("FAILURES: %d" % fails)
 	quit()

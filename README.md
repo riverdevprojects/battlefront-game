@@ -10,11 +10,19 @@ Three maps: the flooded temple, "Night Shift" (a ramen bar) and Tehran Rooftops.
 4. Click the game window to start. A mouse helps a lot.
 
 ## Multiplayer (same Wi-Fi)
-1. One player: Multiplayer, Host a game. The lobby shows the address to share. If Windows or macOS asks, allow network access.
-2. Everyone else: Multiplayer, type that address, Join.
-3. The host picks Team Deathmatch (respawns, first to 30) or Elimination (one life per round, first to 5) and the map, then Start.
+1. One player: Multiplayer, Host a game. If Windows or macOS asks, allow network access.
+2. Everyone else: Multiplayer, then click the room in the list. (If it doesn't appear, the host's lobby shows an address you can type instead.)
+3. Pick a side with Join BLUE / Join ORANGE. The host picks the mode and map, can kick players (lobby or Esc menu), and starts.
 
-Co-op vs droids is the third mode: everyone is one squad. If you go down you are back in 10 seconds while a teammate still stands. Team modes have no droids. Everyone needs the same version of the game.
+| Mode | How it goes |
+|---|---|
+| Team vs Team | respawns, first team to 30 |
+| 1v1 Duel | two players, one life a round, first to 5 |
+| Elimination rounds | teams, one life a round, first to 5 |
+| Team vs Bots | all players against 8 droids that hunt you and come back; first to 25 |
+| Co-op clear-out | one squad clears the whole map |
+
+Everyone needs the same version of the game.
 
 ## Controls
 | Key | Does |
@@ -27,7 +35,7 @@ Co-op vs droids is the third mode: everyone is one squad. If you go down you are
 | G | grenade |
 | F, F again | stick a breach charge on a wall, blow it |
 | M | next map (solo) |
-| V | lighter graphics if it stutters |
+| V | lighter graphics on/off (on by default, remembered) |
 | H, Esc, Enter | help, menu, restart after a round |
 
 ## How it plays
@@ -39,7 +47,7 @@ Co-op vs droids is the third mode: everyone is one squad. If you go down you are
 
 ## Still to come
 Better models and animation, more temple detail and a bigger map, then more levels (canyons and caves,
-skyscraper, drainage swimming), ships, mounts, loot and orbital strikes, multiplayer.
+skyscraper, drainage swimming), ships, mounts, loot and orbital strikes.
 
 ## Development
     godot --headless --path . --import

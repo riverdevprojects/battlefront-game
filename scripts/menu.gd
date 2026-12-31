@@ -3,9 +3,12 @@ extends Control
 
 signal resume
 
+const Screens := preload("res://scripts/screens.gd")
 const MAP_NAMES := {"temple": "Flooded temple", "ramen": "Night Shift ramen bar", "tehran": "Tehran rooftops"}
 
 var pause := false
+var first := ""  # page to open on
+var game  # the level under a pause or end screen
 var page := ""
 var _box: VBoxContainer
 var _hero
@@ -32,7 +35,7 @@ func _ready() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		get_tree().paused = false
 		Net.changed.connect(_on_net)
-	show_page("lobby" if not pause and Net.active else "main")
+	show_page(first if first == "result" else "lobby" if not pause and Net.active else ("online" if not pause and Net.status != "" else "main"))
 
 func _style() -> Theme:
 	var t := Theme.new()
@@ -168,10 +171,11 @@ func _page_main() -> void:
 		_button("Resume", func(): resume.emit())
 		_button("Settings", show_page.bind("settings"))
 		_button("Sensitivity", show_page.bind("sensitivity"))
+		if Net.in_match and Net.is_host():
+			_kick_buttons()
 		_button("Leave match" if Net.in_match else "Main menu", func():
 			Net.leave()
-			get_tree().paused = false
-			get_tree().change_scene_to_file("res://menu.tscn"))
+			Screens.go(get_tree(), "res://menu.tscn", "BATTLEFRONT", "Back to the menu..."))
 		return
 	_title("BATTLEFRONT", 64)
 	_button("Play solo", show_page.bind("solo"))
@@ -180,22 +184,37 @@ func _page_main() -> void:
 	_button("Sensitivity", show_page.bind("sensitivity"))
 	_button("Quit", func(): get_tree().quit())
 
+func _page_result() -> void:
+	var won: bool = game.result != "YOU WENT DOWN"
+	_title(game.result, 56)
+	_title(MAP_NAMES[game.map], 22)
+	var total: int = game.droids.size()
+	_title("Droids destroyed  %d of %d" % [total - game.droids_left(), total], 24)
+	_title("Time  %d:%02d" % [int(game.elapsed) / 60, int(game.elapsed) % 60], 24)
+	_button("Play again" if won else "Try again", func(): game.play_again())
+	var maps := MAP_NAMES.keys()
+	var next: String = maps[(maps.find(game.map) + 1) % maps.size()]
+	_button("Next map: " + MAP_NAMES[next], func():
+		load("res://scripts/main.gd").map = next
+		Screens.go(get_tree(), "res://main.tscn", MAP_NAMES[next].to_upper()))
+	_button("Main menu", func(): Screens.go(get_tree(), "res://menu.tscn", "BATTLEFRONT", "Back to the menu..."))
+
 func _page_solo() -> void:
 	_title("CHOOSE A MAP", 34)
 	for map in MAP_NAMES:
 		_button(MAP_NAMES[map], func():
 			load("res://scripts/main.gd").map = map
-			get_tree().change_scene_to_file("res://main.tscn"))
+			Screens.go(get_tree(), "res://main.tscn", MAP_NAMES[map].to_upper()))
 	_button("Back", show_page.bind("main"))
 
 func _page_settings() -> void:
 	_title("SETTINGS", 34)
 	_slider("Field of view", "fov", 60.0, 100.0, 1.0, "%.0f")
 	_slider("Volume", "volume", 0.0, 1.0, 0.05, "%.0f%%")
-	_toggle("Lighter graphics", "low_graphics")
+	_toggle("Lighter graphics", "lighter")
 	_toggle("Full screen", "fullscreen")
 	_button("Reset to default", func():
-		Settings.reset(["fov", "volume", "low_graphics", "fullscreen"])
+		Settings.reset(["fov", "volume", "lighter", "fullscreen"])
 		show_page("settings"))
 	_button("Back", show_page.bind("main"))
 
@@ -209,33 +228,75 @@ func _page_sensitivity() -> void:
 		show_page("sensitivity"))
 	_button("Back", show_page.bind("main"))
 
+## Rooms on this network, one button each. Click one and you are in.
 func _page_online() -> void:
+	Net.browse(true)
 	_title("MULTIPLAYER", 34)
 	_field("Your name", "name", "Name")
+	_title("Games on your network", 20)
+	if Net.rooms.is_empty():
+		_title("Looking... When someone on your Wi-Fi hosts, their room appears here.", 16)
+	for address in Net.rooms:
+		var room: Dictionary = Net.rooms[address]
+		var full: bool = room.mode == "duel" and room.players >= 2
+		var text := "%s's room:  %s, %s  (%d%s%s)" % [room.name, Net.MODES[room.mode], MAP_NAMES.get(room.map, "?"), room.players,
+			"/2" if room.mode == "duel" else " in", ", playing" if room.playing else ""]
+		if room.v != Net.VERSION:
+			text = "%s's room:  different game version" % room.name
+		var b := _button(text, func(): Net.join(address))
+		b.disabled = full or room.v != Net.VERSION
+		b.clip_text = true
+		b.add_theme_font_size_override("font_size", 18)
 	_button("Host a game", func(): Net.host())
-	_field("Host's address", "address", "e.g. 192.168.1.20")
-	_button("Join", func(): Net.join(Settings.get_value("address")))
+	_field("Or join by address", "address", "e.g. 192.168.1.20")
+	_button("Join address", func(): Net.join(Settings.get_value("address")))
 	if Net.status != "":
 		_title(Net.status, 18)
 	_button("Back", func():
 		Net.leave()
+		Net.browse(false)
 		show_page("main"))
+
+func _kick_buttons() -> void:
+	for id in Net.players:
+		if id != 1:
+			_button("Kick " + Net.players[id].name, func():
+				Net.kick(id)
+				show_page(page))
 
 func _page_lobby() -> void:
 	_title("LOBBY", 34)
 	if Net.is_host():
 		var mine := Array(IP.get_local_addresses()).filter(func(a): return a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172.") or a.begins_with("100."))
-		_title("Friends on your Wi-Fi join with: " + (", ".join(PackedStringArray(mine)) if mine else "your IP address (see your Wi-Fi settings)"), 18)
-	for team in (1 if Net.mode == "coop" else 2):
+		_title("Your room shows up for anyone on your Wi-Fi. Address: " + (", ".join(PackedStringArray(mine)) if mine else "see your Wi-Fi settings"), 16)
+	for team in (1 if Net.vs_droids() else 2):
 		var names: Array = Net.players.values().filter(func(p): return p.team == team).map(func(p): return p.name)
-		_title("%s:  %s" % [Net.TEAMS[team], ", ".join(PackedStringArray(names)) if names else "nobody"], 22)
-	if Net.mode != "coop":
-		_button("Switch my team", func(): Net.switch_team())
+		var who := ", ".join(PackedStringArray(names)) if names else "nobody"
+		_title("%s:  %s" % ["YOUR TEAM" if Net.vs_droids() else Net.TEAMS[team], who], 22)
+	if Net.mode == "bots":
+		_title("ORANGE:  droids (first to %d)" % Net.BOT_KILLS, 22)
+	if not Net.vs_droids():
+		var row := HBoxContainer.new()
+		for team in 2:
+			var b := Button.new()
+			b.text = "Join " + Net.TEAMS[team]
+			b.custom_minimum_size.y = 48
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.add_theme_color_override("font_color", Net.COLOURS[team])
+			b.disabled = Net.team_of(Net.my_id()) == team
+			b.pressed.connect(func(): Net.join_team(team))
+			row.add_child(b)
+		_box.add_child(row)
 	if Net.is_host():
-		_button("Mode: " + Net.MODES[Net.mode], func(): Net.set_options(Net.map, {"tdm": "elim", "elim": "coop", "coop": "tdm"}[Net.mode]))
+		var modes := Net.MODES.keys()
+		_button("Mode: " + Net.MODES[Net.mode], func(): Net.set_options(Net.map, modes[(modes.find(Net.mode) + 1) % modes.size()]))
 		var maps := MAP_NAMES.keys()
 		_button("Map: " + MAP_NAMES[Net.map], func(): Net.set_options(maps[(maps.find(Net.map) + 1) % maps.size()], Net.mode))
-		_button("Start match", func(): Net.start_match())
+		var start := _button("Start match", func(): Net.start_match())
+		start.disabled = Net.blocker() != ""
+		if Net.blocker() != "":
+			_title(Net.blocker(), 16)
+		_kick_buttons()
 	else:
 		_title("%s on %s" % [Net.MODES[Net.mode], MAP_NAMES[Net.map]], 20)
 		_title(Net.status, 18)

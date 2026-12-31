@@ -4,10 +4,15 @@ extends Node
 
 signal changed
 
+const Screens := preload("res://scripts/screens.gd")
+
 const PORT := 24565
+const BEACON_PORT := 24566  # hosts announce their room here on the local network
+const VERSION := 3  # bump when two copies would no longer understand each other
+const BOT_KILLS := 25
 const TEAMS := ["BLUE", "ORANGE"]
 const COLOURS := [Color(0.25, 0.6, 1.0), Color(1.0, 0.55, 0.1)]
-const MODES := {"tdm": "Team Deathmatch", "elim": "Elimination", "coop": "Co-op vs droids"}
+const MODES := {"tdm": "Team vs Team", "duel": "1v1 Duel", "elim": "Elimination rounds", "bots": "Team vs Bots", "coop": "Co-op clear-out"}
 const KILLS_TO_WIN := 30
 const ROUNDS_TO_WIN := 5
 
@@ -29,11 +34,16 @@ var _send := 0.0
 var _round_over := false
 var _match_id := 0
 var _droid_send := 0.0
+var rooms := {}  # address -> what that host last announced, for the room list
+var _beacon: PacketPeerUDP
+var _listen: PacketPeerUDP
+var _beacon_wait := 0.0
+var _hunt := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	multiplayer.peer_disconnected.connect(_on_left)
-	multiplayer.connected_to_server.connect(func(): _hello.rpc_id(1, Settings.get_value("name")))
+	multiplayer.connected_to_server.connect(func(): _hello.rpc_id(1, Settings.get_value("name"), VERSION))
 	multiplayer.connection_failed.connect(func(): leave("Could not connect. Check the address, and that the host is waiting."))
 	multiplayer.server_disconnected.connect(func(): _drop("The host left."))
 
@@ -48,6 +58,9 @@ func host(port := PORT) -> bool:
 	active = true
 	players = {1: _entry(Settings.get_value("name"), 0)}
 	status = "Waiting for players"
+	_beacon = PacketPeerUDP.new()
+	_beacon.set_broadcast_enabled(true)
+	_beacon_wait = 0.0
 	changed.emit()
 	return true
 
@@ -69,6 +82,7 @@ func leave(why := "") -> void:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	active = false
+	_beacon = null
 	in_match = false
 	game = null
 	players = {}
@@ -85,7 +99,7 @@ func _drop(why: String) -> void:
 	leave(why)
 	if was_playing:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		get_tree().change_scene_to_file("res://menu.tscn")
+		Screens.go(get_tree(), "res://menu.tscn", "BATTLEFRONT", "Back to the menu...")
 
 func _entry(who: String, team: int) -> Dictionary:
 	return {"name": who.left(16), "team": team, "kills": 0, "deaths": 0, "alive": true}
@@ -102,15 +116,116 @@ func team_of(id: int) -> int:
 func count(team: int, only_alive := false) -> int:
 	return players.values().filter(func(p): return p.team == team and (p.alive or not only_alive)).size()
 
+## Droids are in the match: the host runs them and everyone is on one side.
+func vs_droids() -> bool:
+	return mode == "coop" or mode == "bots"
+
+# --- finding rooms on the local network ----------------------------------------------------
+
+## Start or stop listening for rooms. Only the multiplayer page needs it.
+func browse(on: bool) -> void:
+	if not on:
+		_listen = null
+		rooms = {}
+	elif _listen == null:
+		_listen = PacketPeerUDP.new()
+		if _listen.bind(BEACON_PORT) != OK:
+			_listen = null
+
+func _announce() -> void:
+	var data := JSON.stringify({"game": "battlefront", "v": VERSION, "name": players[1].name, "mode": mode,
+		"map": map, "players": players.size(), "playing": in_match}).to_utf8_buffer()
+	var to := ["255.255.255.255", "127.0.0.1"]
+	for a in IP.get_local_addresses():
+		if a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172."):
+			to.append(a.get_slice(".", 0) + "." + a.get_slice(".", 1) + "." + a.get_slice(".", 2) + ".255")
+	for address in to:
+		_beacon.set_dest_address(address, BEACON_PORT)
+		_beacon.put_packet(data)
+
+func _hear() -> void:
+	var before := rooms.hash()
+	var now := Time.get_ticks_msec()
+	while _listen.get_available_packet_count() > 0:
+		var packet := _listen.get_packet()
+		var from := _listen.get_packet_ip()
+		var info = JSON.parse_string(packet.get_string_from_utf8()) if packet.size() < 600 else null
+		if not (info is Dictionary and info.get("game") == "battlefront" and MODES.has(info.get("mode"))):
+			continue
+		var room := {"name": str(info.get("name", "Player")).left(16), "mode": info.mode, "map": str(info.get("map", "")),
+			"players": int(info.get("players", 1)), "playing": bool(info.get("playing", false)), "v": int(info.get("v", 0))}
+		# One machine can answer on several addresses: keep one row, on the network address.
+		var twin := ""
+		for other in rooms:
+			if other != from and rooms[other].name == room.name and rooms[other].mode == room.mode and (other == "127.0.0.1" or from == "127.0.0.1"):
+				twin = other
+		if twin != "" and from == "127.0.0.1":
+			rooms[twin].seen = now
+			continue
+		rooms.erase(twin)
+		room["seen"] = rooms.get(from, {}).get("seen", now)
+		var fresh := not rooms.has(from)
+		rooms[from] = room
+		rooms[from].seen = now
+		if fresh:
+			before = -1
+	for address in rooms.keys():
+		if now - rooms[address].seen > 3500:
+			rooms.erase(address)
+			before = -1
+	if before == -1:
+		changed.emit()
+
+func _process(delta: float) -> void:
+	if _listen != null and not active:
+		_hear()
+	if _beacon != null and is_host():
+		_beacon_wait -= delta
+		if _beacon_wait <= 0.0:
+			_beacon_wait = 1.0
+			_announce()
+
+# --- kicking -----------------------------------------------------------------------------
+
+## The host removes a player.
+func kick(id: int) -> void:
+	if not is_host() or id == 1 or not players.has(id):
+		return
+	say("%s was removed by the host" % players[id].name)
+	_turn_away(id, "The host removed you from the game.")
+
+func _turn_away(id: int, why: String) -> void:
+	_kicked.rpc_id(id, why)
+	get_tree().create_timer(0.5).timeout.connect(func():
+		if is_host() and id in multiplayer.get_peers():
+			multiplayer.multiplayer_peer.disconnect_peer(id))
+	if players.has(id):
+		players.erase(id)
+		_gone.rpc(id)
+		if is_instance_valid(game):
+			game.drop_avatar(id, false)
+		_share()
+		_check_round()
+
+@rpc("authority", "reliable")
+func _kicked(why: String) -> void:
+	_drop(why)
+
 # --- lobby -------------------------------------------------------------------------------
 
 @rpc("any_peer", "reliable")
-func _hello(who: String) -> void:
+func _hello(who: String, version := 0) -> void:
 	if not multiplayer.is_server():
 		return
 	var id := multiplayer.get_remote_sender_id()
-	players[id] = _entry(who, 0 if mode == "coop" or count(0) <= count(1) else 1)
-	if in_match and mode == "elim":
+	if version != VERSION:
+		_turn_away(id, "That host has a different version of the game. Update both copies.")
+		return
+	if mode == "duel" and players.size() >= 2:
+		_turn_away(id, "That 1v1 is already full.")
+		return
+	players[id] = _entry(who, 0 if vs_droids() or count(0) <= count(1) else 1)
+	if in_match and mode in ["elim", "duel"]:
 		players[id].alive = false  # join at the next round
 	_share()
 	if in_match:
@@ -137,28 +252,43 @@ func set_options(m: String, md: String) -> void:
 			mode = md
 			var i := 0
 			for p in players.values():
-				p.team = 0 if md == "coop" else i % 2
+				p.team = 0 if vs_droids() else i % 2
 				i += 1
 		_share()
 
-func switch_team() -> void:
+## Pick a side in the lobby. Either player may join either team.
+func join_team(team: int) -> void:
 	if multiplayer.is_server():
-		_switch(1)
+		_switch(1, team)
 	else:
-		_ask_switch.rpc_id(1)
+		_ask_switch.rpc_id(1, team)
 
 @rpc("any_peer", "reliable")
-func _ask_switch() -> void:
+func _ask_switch(team: int) -> void:
 	if multiplayer.is_server():
-		_switch(multiplayer.get_remote_sender_id())
+		_switch(multiplayer.get_remote_sender_id(), team)
 
-func _switch(id: int) -> void:
-	if not in_match and mode != "coop" and players.has(id):
-		players[id].team = 1 - players[id].team
+func _switch(id: int, team: int) -> void:
+	if not in_match and not vs_droids() and players.has(id) and team in [0, 1]:
+		players[id].team = team
 		_share()
+
+## Why the match cannot start yet, or "" when it can.
+func blocker() -> String:
+	if vs_droids():
+		return ""
+	if mode == "duel" and players.size() != 2:
+		return "A 1v1 needs exactly two players."
+	if count(0) == 0 or count(1) == 0:
+		return "Put at least one player on each team, or pick Team vs Bots."
+	return ""
 
 func start_match() -> void:
 	if not is_host():
+		return
+	if blocker() != "":
+		status = blocker()
+		changed.emit()
 		return
 	score = [0, 0]
 	wall_log = []
@@ -185,8 +315,7 @@ func _start(m: String, md: String, sd: int, roster: Dictionary, sc: Array, walls
 	in_match = true
 	game = null
 	load("res://scripts/main.gd").map = m
-	get_tree().paused = false
-	get_tree().change_scene_to_file("res://main.tscn")
+	Screens.go(get_tree(), "res://main.tscn", "MATCH STARTING", "%s. Building the map..." % MODES[md])
 
 # --- in the match ------------------------------------------------------------------------
 
@@ -200,12 +329,18 @@ func _physics_process(delta: float) -> void:
 		var p = game.player
 		if p.alive and players.has(my_id()) and players[my_id()].alive:
 			_state.rpc(p.global_position, p.rotation.y, p.crouch)
-	if mode == "coop" and multiplayer.is_server():
+	if vs_droids() and multiplayer.is_server():
+		if mode == "bots":
+			_hunt -= delta
+			if _hunt <= 0.0:
+				_hunt = 2.0
+				game.hunt()
 		_droid_send -= delta
 		if _droid_send <= 0.0:
 			_droid_send = 1.0 / 15.0
 			_droids.rpc(game.droid_snapshot())
-			_check_droids()
+			if mode == "coop":
+				_check_droids()
 
 @rpc("any_peer", "unreliable_ordered")
 func _state(pos: Vector3, yaw: float, crouch: float) -> void:
@@ -260,6 +395,10 @@ func _died(killer: int) -> void:
 		return
 	if mode == "coop":
 		_coop_down(victim)
+	elif mode == "bots":
+		bot_scored(1)
+		if not _round_over:
+			_later(4.0, func(): _respawn_one(victim))
 	elif mode == "tdm":
 		if by_enemy:
 			score[team_of(killer)] += 1
@@ -272,7 +411,7 @@ func _died(killer: int) -> void:
 		_check_round()
 
 func _check_round() -> void:
-	if _round_over or not in_match or mode != "elim" or count(0) == 0 or count(1) == 0:
+	if _round_over or not in_match or not mode in ["elim", "duel"] or count(0) == 0 or count(1) == 0:
 		return
 	var up := [count(0, true), count(1, true)]
 	if up[0] > 0 and up[1] > 0:
@@ -293,6 +432,7 @@ func _check_round() -> void:
 
 func _finish() -> void:
 	_round_over = true
+	_share()
 	_say.rpc("%s TEAM WINS  %d - %d" % [TEAMS[0 if score[0] > score[1] else 1], score[0], score[1]])
 	_later(8.0, start_match)
 
@@ -311,6 +451,31 @@ func _coop_down(victim: int) -> void:
 		_later(10.0, func():
 			if not _round_over:
 				_respawn_one(victim))
+
+## Team vs Bots: one point to our side (0) or to the droids (1).
+func bot_scored(side: int) -> void:
+	if not is_host() or mode != "bots" or not in_match or _round_over:
+		return
+	score[side] += 1
+	_share()
+	if score[side] >= BOT_KILLS:
+		_round_over = true
+		_say.rpc("%s  %d - %d" % ["YOUR TEAM WINS" if side == 0 else "THE DROIDS WIN", score[0], score[1]])
+		_later(8.0, start_match)
+
+## A droid destroyed in Team vs Bots comes back a few seconds later.
+func bot_down(index: int) -> void:
+	if not is_host() or mode != "bots":
+		return
+	bot_scored(0)
+	_later(7.0, func():
+		if not _round_over:
+			_revive.rpc(index))
+
+@rpc("authority", "call_local", "reliable")
+func _revive(index: int) -> void:
+	if is_instance_valid(game):
+		game.revive_droid(index)
 
 func _check_droids() -> void:
 	if not _round_over and not game.droids.is_empty() and game.droids_left() == 0:
@@ -343,7 +508,7 @@ func _droid_hurt(amount: float) -> void:
 		game.player.take_damage(amount)
 
 func droid_fired(from: Vector3, to: Vector3) -> void:
-	if in_match and mode == "coop":
+	if in_match and vs_droids():
 		_droid_fired.rpc(from, to)
 
 @rpc("authority", "unreliable")
@@ -355,7 +520,7 @@ func _droid_fired(from: Vector3, to: Vector3) -> void:
 
 ## A joining player made a noise: the droids on the host should hear it too.
 func heard(pos: Vector3, loudness: float, kind: String) -> void:
-	if in_match and mode == "coop" and not multiplayer.is_server() and not applying:
+	if in_match and vs_droids() and not multiplayer.is_server() and not applying:
 		_heard.rpc_id(1, pos, loudness, kind)
 
 @rpc("any_peer", "unreliable")

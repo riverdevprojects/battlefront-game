@@ -13,6 +13,9 @@ const Menu := preload("res://scripts/menu.gd")
 const Avatar := preload("res://scripts/avatar.gd")
 const Puppet := preload("res://scripts/puppet.gd")
 const Grenade := preload("res://scripts/grenade.gd")
+const Screens := preload("res://scripts/screens.gd")
+const BOTS := 8
+const TITLES := {"temple": "FLOODED TEMPLE", "ramen": "NIGHT SHIFT", "tehran": "TEHRAN ROOFTOPS"}
 
 ## Which map to load. M cycles them. Start on one with: godot --path . -- --map=tehran
 const MAPS := ["temple", "ramen", "tehran"]
@@ -34,6 +37,7 @@ var avatars := {}   # peer id -> other player's body
 var last_attacker := 0
 var pause_menu: CanvasLayer
 var _walls: Array = []
+var _over := 0.0
 var _safe := Vector3.ZERO   # last solid footing inside the map
 var _spawns: Array = [[], []]
 
@@ -100,9 +104,9 @@ func _ready() -> void:
 	_walls = level.walls.duplicate()
 	for i in _walls.size():
 		_walls[i].set_meta("net_id", i)
-	var coop: bool = online and Net.mode == "coop"
+	var coop: bool = online and Net.vs_droids()
 	var mirrored: bool = coop and not Net.is_host()
-	for s in ([] if online and not coop else level.droid_spawns):
+	for s in ([] if online and not coop else (_bot_team() if online and Net.mode == "bots" else level.droid_spawns)):
 		var d = Puppet.new() if mirrored else Droid.new()
 		if mirrored:
 			d.index = droids.size()
@@ -116,6 +120,8 @@ func _ready() -> void:
 		add_child(d)
 		droids.append(d)
 		d.destroyed.connect(_on_destroyed)
+		if online and Net.mode == "bots" and Net.is_host():
+			d.destroyed.connect(func(_d): Net.bot_down(droids.find(_d)))
 	squad.droids = droids
 	if coop and Net.is_host():
 		squad.targets = [player]
@@ -146,7 +152,7 @@ func _ready() -> void:
 	hud.player = player
 	hud.game = self
 	layer.add_child(hud)
-	set_low_graphics(Settings.get_value("low_graphics"))
+	set_low_graphics(Settings.get_value("lighter"))
 	if online:
 		_go_online()
 
@@ -165,6 +171,14 @@ func _go_online() -> void:
 		Net.say("You join at the next round")
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+## Team vs Bots fields a team, not the whole garrison: posts spread evenly over the map.
+func _bot_team() -> Array:
+	var posts: Array = level.droid_spawns
+	var out: Array = []
+	for i in mini(BOTS, posts.size()):
+		out.append(posts[i * posts.size() / mini(BOTS, posts.size())])
+	return out
 
 ## Blue starts where the solo game does; orange as far from there as the map goes.
 func _team_spawns() -> Array:
@@ -191,7 +205,7 @@ func respawn() -> void:
 	mates.sort()
 	var at: Vector3 = _spawns[team][maxi(0, mates.find(me)) % _spawns[team].size()]
 	var to: Vector3 = _spawns[1 - team][0] - at
-	if Net.mode == "coop":
+	if Net.vs_droids():
 		to = -Vector3.FORWARD.rotated(Vector3.UP, PI)
 	last_attacker = 0
 	player.respawn(at + Vector3.UP * 0.1, atan2(-to.x, -to.z))
@@ -233,6 +247,48 @@ func droid_snapshot() -> PackedFloat32Array:
 		var p: Vector3 = d.global_position
 		out.append_array(PackedFloat32Array([p.x, p.y, p.z, atan2(d.facing.x, d.facing.z), d.state if d.health > 0.0 else -1.0, 1.0 if d.sees else 0.0]))
 	return out
+
+## Team vs Bots: a fresh droid in place of a destroyed one, at the post furthest from us.
+func revive_droid(index: int) -> void:
+	if index < 0 or index >= droids.size() or droids[index].health > 0.0:
+		return
+	var old = droids[index]
+	var post: Array = level.droid_spawns[0]
+	var best := -1.0
+	for s in level.droid_spawns:
+		var near: float = s[0].distance_to(player.global_position)
+		for a in avatars.values():
+			near = minf(near, s[0].distance_to(a.global_position))
+		# A little chance in it, so they don't all come back through one door.
+		near = minf(near, 30.0) + randf() * 8.0
+		if near > best:
+			best = near
+			post = s
+	var d = old.get_script().new()
+	if "index" in old:
+		d.index = index
+	d.process_mode = Node.PROCESS_MODE_PAUSABLE
+	d.nav = nav
+	d.squad = squad
+	d.player = player
+	d.position = post[0]
+	d.patrol = post[1]
+	old.queue_free()
+	add_child(d)
+	droids[index] = d
+	if Net.is_host():
+		d.destroyed.connect(func(_d): Net.bot_down(droids.find(_d)))
+
+## Team vs Bots: idle droids come looking for us instead of walking their posts.
+func hunt() -> void:
+	var up: Array = squad.targets.filter(func(t): return is_instance_valid(t) and t.alive)
+	if up.is_empty():
+		return
+	for i in droids.size():
+		var d = droids[i]
+		if d.health > 0.0 and d.state == d.S.PATROL:
+			d.set_state(d.S.INVESTIGATE)
+			d.go(nav.ground(up[i % up.size()].global_position))
 
 func apply_droids(data: PackedFloat32Array) -> void:
 	for i in mini(droids.size(), data.size() / 6):
@@ -321,7 +377,7 @@ func _keep_inside() -> void:
 		player.rotation = Vector3.ZERO
 
 func _on_destroyed(_d) -> void:
-	if droids_left() == 0 and result == "":
+	if droids_left() == 0 and result == "" and not (online and Net.mode == "bots"):
 		result = "BUILDING CLEAR"
 
 func droids_left() -> int:
@@ -346,6 +402,7 @@ func _process(delta: float) -> void:
 	if result == "" and not show_help:
 		elapsed += delta
 	_keep_inside()
+	_end_screen(delta)
 	if _nav_dirty:
 		_nav_dirty = false
 		nav.refresh()
@@ -357,7 +414,7 @@ func _process(delta: float) -> void:
 			if online:
 				Net.took(p[2])
 
-func open_pause() -> void:
+func open_pause(first := "main") -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	pause_menu = CanvasLayer.new()
 	pause_menu.layer = 10
@@ -365,20 +422,35 @@ func open_pause() -> void:
 	add_child(pause_menu)
 	var menu := Menu.new()
 	menu.pause = true
+	menu.first = first
+	menu.game = self
 	menu.resume.connect(close_pause)
 	pause_menu.add_child(menu)
+
+func play_again() -> void:
+	Screens.go(get_tree(), "res://main.tscn", TITLES[map])
+
+## A moment after the fight is decided, the end screen with what to do next.
+func _end_screen(delta: float) -> void:
+	if online or result == "" or pause_menu != null:
+		return
+	_over += delta
+	if _over > 1.6:
+		open_pause("result")
 
 func close_pause() -> void:
 	pause_menu.queue_free()
 	pause_menu = null
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	set_low_graphics(Settings.get_value("low_graphics"))
+	set_low_graphics(Settings.get_value("lighter"))
 	player.wait_for_release = true
 
 func _unhandled_input(event: InputEvent) -> void:
 	if pause_menu != null:
-		if event.is_action_pressed("pause"):
+		if event.is_action_pressed("pause") and (result == "" or online):
 			close_pause()
+		if event.is_action_pressed("restart") and result != "" and not online:
+			play_again()
 		return
 	if event is InputEventMouseButton and event.pressed and (show_help or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -391,17 +463,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		open_pause()
 		return
 	if event.is_action_pressed("graphics"):
+		Settings.set_value("lighter", not low_graphics)
 		set_low_graphics(not low_graphics)
 	if event.is_action_pressed("swap_map") and not online:
 		map = MAPS[(MAPS.find(map) + 1) % MAPS.size()]
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		get_tree().paused = false
-		get_tree().reload_current_scene()
+		Screens.go(get_tree(), "res://main.tscn", TITLES[map])
 		return
 	if event.is_action_pressed("help"):
 		show_help = not show_help
 	if event.is_action_pressed("restart") and result != "" and not online:
-		get_tree().reload_current_scene()
+		play_again()
 
 func _inputs() -> void:
 	var keys := {"forward": [KEY_W], "back": [KEY_S], "left": [KEY_A], "right": [KEY_D], "jump": [KEY_SPACE], "sprint": [KEY_SHIFT], "crouch": [KEY_CTRL, KEY_C],
