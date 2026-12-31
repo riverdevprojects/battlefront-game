@@ -226,12 +226,13 @@ func _page_lobby() -> void:
 	if Net.is_host():
 		var mine := Array(IP.get_local_addresses()).filter(func(a): return a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172.") or a.begins_with("100."))
 		_title("Friends on your Wi-Fi join with: " + (", ".join(PackedStringArray(mine)) if mine else "your IP address (see your Wi-Fi settings)"), 18)
-	for team in 2:
+	for team in (1 if Net.mode == "coop" else 2):
 		var names: Array = Net.players.values().filter(func(p): return p.team == team).map(func(p): return p.name)
 		_title("%s:  %s" % [Net.TEAMS[team], ", ".join(PackedStringArray(names)) if names else "nobody"], 22)
-	_button("Switch my team", func(): Net.switch_team())
+	if Net.mode != "coop":
+		_button("Switch my team", func(): Net.switch_team())
 	if Net.is_host():
-		_button("Mode: " + Net.MODES[Net.mode], func(): Net.set_options(Net.map, "elim" if Net.mode == "tdm" else "tdm"))
+		_button("Mode: " + Net.MODES[Net.mode], func(): Net.set_options(Net.map, {"tdm": "elim", "elim": "coop", "coop": "tdm"}[Net.mode]))
 		var maps := MAP_NAMES.keys()
 		_button("Map: " + MAP_NAMES[Net.map], func(): Net.set_options(maps[(maps.find(Net.map) + 1) % maps.size()], Net.mode))
 		_button("Start match", func(): Net.start_match())

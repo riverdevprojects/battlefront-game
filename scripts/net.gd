@@ -7,7 +7,7 @@ signal changed
 const PORT := 24565
 const TEAMS := ["BLUE", "ORANGE"]
 const COLOURS := [Color(0.25, 0.6, 1.0), Color(1.0, 0.55, 0.1)]
-const MODES := {"tdm": "Team Deathmatch", "elim": "Elimination"}
+const MODES := {"tdm": "Team Deathmatch", "elim": "Elimination", "coop": "Co-op vs droids"}
 const KILLS_TO_WIN := 30
 const ROUNDS_TO_WIN := 5
 
@@ -28,6 +28,7 @@ var applying := false
 var _send := 0.0
 var _round_over := false
 var _match_id := 0
+var _droid_send := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -108,7 +109,7 @@ func _hello(who: String) -> void:
 	if not multiplayer.is_server():
 		return
 	var id := multiplayer.get_remote_sender_id()
-	players[id] = _entry(who, 0 if count(0) <= count(1) else 1)
+	players[id] = _entry(who, 0 if mode == "coop" or count(0) <= count(1) else 1)
 	if in_match and mode == "elim":
 		players[id].alive = false  # join at the next round
 	_share()
@@ -132,7 +133,12 @@ func _sync(roster: Dictionary, m: String, md: String, sc: Array) -> void:
 func set_options(m: String, md: String) -> void:
 	if is_host():
 		map = m
-		mode = md
+		if md != mode:
+			mode = md
+			var i := 0
+			for p in players.values():
+				p.team = 0 if md == "coop" else i % 2
+				i += 1
 		_share()
 
 func switch_team() -> void:
@@ -147,7 +153,7 @@ func _ask_switch() -> void:
 		_switch(multiplayer.get_remote_sender_id())
 
 func _switch(id: int) -> void:
-	if not in_match and players.has(id):
+	if not in_match and mode != "coop" and players.has(id):
 		players[id].team = 1 - players[id].team
 		_share()
 
@@ -194,6 +200,12 @@ func _physics_process(delta: float) -> void:
 		var p = game.player
 		if p.alive and players.has(my_id()) and players[my_id()].alive:
 			_state.rpc(p.global_position, p.rotation.y, p.crouch)
+	if mode == "coop" and multiplayer.is_server():
+		_droid_send -= delta
+		if _droid_send <= 0.0:
+			_droid_send = 1.0 / 15.0
+			_droids.rpc(game.droid_snapshot())
+			_check_droids()
 
 @rpc("any_peer", "unreliable_ordered")
 func _state(pos: Vector3, yaw: float, crouch: float) -> void:
@@ -246,7 +258,9 @@ func _died(killer: int) -> void:
 		game.drop_avatar(victim)
 	if not multiplayer.is_server():
 		return
-	if mode == "tdm":
+	if mode == "coop":
+		_coop_down(victim)
+	elif mode == "tdm":
 		if by_enemy:
 			score[team_of(killer)] += 1
 		_share()
@@ -281,6 +295,73 @@ func _finish() -> void:
 	_round_over = true
 	_say.rpc("%s TEAM WINS  %d - %d" % [TEAMS[0 if score[0] > score[1] else 1], score[0], score[1]])
 	_later(8.0, start_match)
+
+# --- co-op: the host runs the droids ------------------------------------------------------
+
+## Someone went down. They are back in 10 s while a teammate still stands.
+func _coop_down(victim: int) -> void:
+	_share()
+	if _round_over:
+		return
+	if count(0, true) == 0:
+		_round_over = true
+		_say.rpc("The squad is down. Again in a moment...")
+		_later(7.0, start_match)
+	else:
+		_later(10.0, func():
+			if not _round_over:
+				_respawn_one(victim))
+
+func _check_droids() -> void:
+	if not _round_over and not game.droids.is_empty() and game.droids_left() == 0:
+		_round_over = true
+		_say.rpc("AREA CLEAR. Well done, squad.")
+		_later(9.0, start_match)
+
+@rpc("authority", "unreliable_ordered")
+func _droids(data: PackedFloat32Array) -> void:
+	if is_instance_valid(game):
+		game.apply_droids(data)
+
+func droid_hit(index: int, damage: float, point: Vector3, dir: Vector3) -> void:
+	if in_match:
+		_droid_hit.rpc_id(1, index, damage, point, dir)
+
+@rpc("any_peer", "reliable")
+func _droid_hit(index: int, damage: float, point: Vector3, dir: Vector3) -> void:
+	if multiplayer.is_server() and is_instance_valid(game) and index >= 0 and index < game.droids.size():
+		game.droids[index].take_hit(damage, point, dir)
+
+func droid_hurt(id: int, amount: float) -> void:
+	if in_match and players.has(id) and players[id].alive:
+		_droid_hurt.rpc_id(id, amount)
+
+@rpc("authority", "reliable")
+func _droid_hurt(amount: float) -> void:
+	if is_instance_valid(game) and game.player.alive:
+		game.last_attacker = 0
+		game.player.take_damage(amount)
+
+func droid_fired(from: Vector3, to: Vector3) -> void:
+	if in_match and mode == "coop":
+		_droid_fired.rpc(from, to)
+
+@rpc("authority", "unreliable")
+func _droid_fired(from: Vector3, to: Vector3) -> void:
+	if is_instance_valid(game):
+		Fx.tracer(from, to, Color(1.0, 0.2, 0.12))
+		Fx.play("blaster", from, -3.0)
+		Fx.flash(from, Color(1.0, 0.2, 0.1), 1.5, 3.0, 0.08)
+
+## A joining player made a noise: the droids on the host should hear it too.
+func heard(pos: Vector3, loudness: float, kind: String) -> void:
+	if in_match and mode == "coop" and not multiplayer.is_server() and not applying:
+		_heard.rpc_id(1, pos, loudness, kind)
+
+@rpc("any_peer", "unreliable")
+func _heard(pos: Vector3, loudness: float, kind: String) -> void:
+	if multiplayer.is_server() and is_instance_valid(game):
+		Fx.noise.emit(pos, loudness, kind)
 
 ## Run on the host after a pause, unless the match has changed meanwhile.
 func _later(seconds: float, what: Callable) -> void:

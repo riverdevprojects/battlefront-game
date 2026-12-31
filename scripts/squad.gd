@@ -10,6 +10,7 @@ const SHOOTERS := 4  # most that may fire at once when there is a crowd
 const Grenade := preload("res://scripts/grenade.gd")
 
 var droids: Array = []
+var targets: Array = []  # co-op: every player, on the host
 var nav
 var last_known := Vector3.ZERO
 var last_seen_at := -100.0
@@ -145,4 +146,6 @@ func flush(d) -> void:
 	g.global_position = from
 	var air := clampf(reach / 9.0, 0.8, 1.5)
 	g.linear_velocity = (to - from) / air + Vector3.UP * 0.5 * 9.8 * air
+	g.hostile = true
+	Net.grenade(from, g.linear_velocity)
 	Fx.play("chirp", from, 2.0)

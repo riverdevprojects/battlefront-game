@@ -41,7 +41,7 @@ func _draw() -> void:
 		if Net.banner_time > 0.0:
 			_text(Net.banner, Vector2(c.x, 110), 24, Color.WHITE, true)
 		if not player.alive:
-			_text("You are down. " + ("Back in a moment." if Net.mode == "tdm" else "Back next round."), Vector2(c.x, c.y + 60), 24, Color.WHITE, true)
+			_text("You are down. " + {"tdm": "Back in a moment.", "elim": "Back next round.", "coop": "Back shortly if a teammate survives."}[Net.mode], Vector2(c.x, c.y + 60), 24, Color.WHITE, true)
 	if Fx.masked():
 		_text("NOISE COVER: move now", Vector2(c.x, 80), 26, Color(1.0, 0.75, 0.25), true)
 	if player.blocked and player.alive:
@@ -101,7 +101,7 @@ func _status() -> void:
 	draw_polyline([d + Vector2(0, -15), d + Vector2(15, 0), d + Vector2(0, 15), d + Vector2(-15, 0), d + Vector2(0, -15)], Color(1.0, 0.7, 0.2), 3.0)
 	draw_circle(d, 3.5, Color(1.0, 0.7, 0.2))
 	_text("OBJECTIVE", Vector2(mid - 126, 36), 14, Color(0.75, 0.78, 0.82))
-	_text("BLUE %d  :  %d ORANGE" % [Net.score[0], Net.score[1]] if game.online else game.level.objective, Vector2(mid - 126, 60), 21)
+	_text("BLUE %d  :  %d ORANGE" % [Net.score[0], Net.score[1]] if game.online and Net.mode != "coop" else game.level.objective, Vector2(mid - 126, 60), 21)
 
 func _minimap() -> void:
 	var c := Vector2(size.x - 112, 112)
@@ -136,8 +136,9 @@ func _minimap() -> void:
 				var mate: Vector2 = put.call(Vector2(a.global_position.x, a.global_position.z))
 				if mate.length() < r - 6:
 					draw_circle(c + mate, 4.0, Net.COLOURS[team])
-		_text("YOU ARE " + Net.TEAMS[team], c + Vector2(0, r + 20), 16, Net.COLOURS[team], true)
-		return
+		if Net.mode != "coop":
+			_text("YOU ARE " + Net.TEAMS[team], c + Vector2(0, r + 20), 16, Net.COLOURS[team], true)
+			return
 	_text("%d LEFT" % game.droids_left(), c + Vector2(0, r + 20), 16, Color.WHITE, true)
 	var alert: String = game.alert_level()
 	_text(alert, c + Vector2(0, r + 42), 16, {"UNDETECTED": Color(0.5, 0.9, 1.0), "SUSPICIOUS": Color(1.0, 0.8, 0.2), "SPOTTED": Color(1.0, 0.3, 0.2)}[alert], true)

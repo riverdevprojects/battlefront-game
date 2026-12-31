@@ -14,7 +14,7 @@ Three maps: the flooded temple, "Night Shift" (a ramen bar) and Tehran Rooftops.
 2. Everyone else: Multiplayer, type that address, Join.
 3. The host picks Team Deathmatch (respawns, first to 30) or Elimination (one life per round, first to 5) and the map, then Start.
 
-No droids online, it is team against team. Everyone needs the same version of the game.
+Co-op vs droids is the third mode: everyone is one squad. If you go down you are back in 10 seconds while a teammate still stands. Team modes have no droids. Everyone needs the same version of the game.
 
 ## Controls
 | Key | Does |

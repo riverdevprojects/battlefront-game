@@ -2,6 +2,7 @@ extends RigidBody3D
 ## Frag grenade. The static explode() is shared with breach charges.
 
 var fuse := 1.8
+var hostile := false   # thrown by a droid
 var harmless := false   # someone else's grenade: their machine deals the damage
 
 func _ready() -> void:
@@ -24,19 +25,27 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	fuse -= delta
 	if fuse <= 0.0:
-		explode(get_parent(), global_position, 3.6, 0.0 if harmless else 130.0, not harmless)
+		explode(get_parent(), global_position, 3.6, 0.0 if harmless else 130.0, not harmless, hostile)
 		queue_free()
 
-static func explode(parent: Node, pos: Vector3, radius: float, damage: float, break_walls: bool) -> void:
+static func explode(parent: Node, pos: Vector3, radius: float, damage: float, break_walls: bool, from_droid := false) -> void:
 	var tree := parent.get_tree()
 	var space: PhysicsDirectSpaceState3D = parent.get_world_3d().direct_space_state
 	# Work out who is in the open before the walls come down.
 	var victims: Array = []
+	var mates: Array = tree.get_nodes_in_group("mates") if from_droid else []
 	for n in tree.get_nodes_in_group("droids") + tree.get_nodes_in_group("player"):
+		if from_droid and n in mates:
+			continue
 		var chest: Vector3 = n.global_position + Vector3.UP
 		var d := chest.distance_to(pos)
 		if d < radius and space.intersect_ray(PhysicsRayQueryParameters3D.create(pos, chest, 1)).is_empty():
 			victims.append([n, damage * (1.0 - d / radius * 0.7), (chest - pos).normalized()])
+	for n in mates:
+		var chest: Vector3 = n.global_position + Vector3.UP
+		var d := chest.distance_to(pos)
+		if d < radius and damage > 0.0 and space.intersect_ray(PhysicsRayQueryParameters3D.create(pos, chest, 1)).is_empty():
+			n.take_damage(damage * (1.0 - d / radius * 0.7) * 0.6)
 	if break_walls:
 		for w in tree.get_nodes_in_group("walls"):
 			var l: Vector3 = w.to_local(pos)

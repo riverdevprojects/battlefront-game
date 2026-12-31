@@ -14,6 +14,12 @@ class NoSquad:
 var peer := 0
 var team := 0
 var friend := false
+# What the droids need to know about a player they are fighting (co-op, host only).
+var crouch := 0.0
+var lean := 0.0
+var reloading := 0.0
+var alive: bool:
+	get: return health > 0.0
 var _goal := Vector3.ZERO
 var _goal_yaw := 0.0
 var _placed := false
@@ -37,10 +43,18 @@ func _ready() -> void:
 		tag.no_depth_test = true
 		add_child(tag)
 
-func move_to(pos: Vector3, yaw: float, crouch: float) -> void:
+func eye() -> Vector3:
+	return global_position + Vector3.UP * lerpf(1.6, 1.05, crouch)
+
+## A droid's shot or grenade hit them: their own machine takes the health off.
+func take_damage(amount: float) -> void:
+	Net.droid_hurt(peer, amount)
+
+func move_to(pos: Vector3, yaw: float, crouching: float) -> void:
+	crouch = crouching
 	_goal = pos
 	_goal_yaw = yaw
-	_body.scale.y = lerpf(1.0, 0.7, crouch)
+	_body.scale.y = lerpf(1.0, 0.7, crouching)
 	if not _placed:
 		_placed = true
 		global_position = pos

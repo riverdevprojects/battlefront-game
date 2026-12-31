@@ -72,6 +72,7 @@ func make_noise(pos: Vector3, loudness: float, kind: String) -> bool:
 		mask_pos = pos
 	elif clock < mask_until and loudness < 30.0:
 		return false
+	Net.heard(pos, loudness, kind)
 	noise.emit(pos, loudness, kind)
 	return true
 

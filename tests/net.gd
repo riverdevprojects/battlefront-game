@@ -21,6 +21,34 @@ func wait(cond: Callable, seconds := 25.0) -> bool:
 		OS.delay_msec(5)
 	return false
 
+func coop(game) -> void:
+	check(game.droids.size() > 8, "droids are in (%d)" % game.droids.size())
+	check(net.team_of(net.my_id()) == 0, "everyone is one squad")
+	check(await wait(func(): return game.avatars.size() == 1), "the teammate is visible")
+	check(game.avatars.values()[0].friend, "as a friend")
+	var first = game.droids[0]
+	if role == "host":
+		check(game.squad.targets.size() == 2, "droids can go after either of us")
+		await wait(func(): return false, 3.0)
+		check(await wait(func(): return first.health <= 0.0), "the teammate's shots destroy a droid")
+		await wait(func(): return false, 1.0)
+		var mate = game.avatars.values()[0]
+		mate.take_damage(30.0)
+		await wait(func(): return false, 1.0)
+		for d in game.droids:
+			d.take_hit(999.0, d.global_position + Vector3.UP, Vector3.FORWARD)
+		check(await wait(func(): return net.banner.begins_with("AREA CLEAR")), "clearing them all wins")
+		await wait(func(): return false, 2.0)
+	else:
+		var at: Vector3 = first.global_position
+		check(await wait(func(): return first.global_position.distance_to(at) > 0.3), "droids move as the host moves them")
+		await wait(func(): return false, 1.0)
+		for i in 6:
+			first.take_hit(40.0, first.global_position + Vector3.UP, Vector3.FORWARD)
+		check(await wait(func(): return first.health <= 0.0), "the droid falls here too")
+		check(await wait(func(): return game.player.health < 100.0), "droid damage reaches us (%.0f)" % game.player.health)
+		check(await wait(func(): return game.droids_left() == 0), "all destroyed here too")
+
 func _init() -> void:
 	_run()
 
@@ -42,6 +70,11 @@ func _run() -> void:
 		net.join("127.0.0.1")
 	check(await wait(func(): return net.in_match and is_instance_valid(net.game)), "the match loaded")
 	var game = net.game
+	if mode == "coop":
+		await coop(game)
+		print("FAILURES: %d" % fails)
+		quit()
+		return
 	check(game.droids.is_empty(), "no droids online")
 	check(net.team_of(net.my_id()) == (0 if role == "host" else 1), "teams are split")
 	check(await wait(func(): return game.avatars.size() == 1), "the other player is visible")

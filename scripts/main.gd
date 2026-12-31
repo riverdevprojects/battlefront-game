@@ -11,6 +11,7 @@ const Player := preload("res://scripts/player.gd")
 const Hud := preload("res://scripts/hud.gd")
 const Menu := preload("res://scripts/menu.gd")
 const Avatar := preload("res://scripts/avatar.gd")
+const Puppet := preload("res://scripts/puppet.gd")
 const Grenade := preload("res://scripts/grenade.gd")
 
 ## Which map to load. M cycles them. Start on one with: godot --path . -- --map=tehran
@@ -97,8 +98,12 @@ func _ready() -> void:
 	_walls = level.walls.duplicate()
 	for i in _walls.size():
 		_walls[i].set_meta("net_id", i)
-	for s in ([] if online else level.droid_spawns):
-		var d := Droid.new()
+	var coop: bool = online and Net.mode == "coop"
+	var mirrored: bool = coop and not Net.is_host()
+	for s in ([] if online and not coop else level.droid_spawns):
+		var d = Puppet.new() if mirrored else Droid.new()
+		if mirrored:
+			d.index = droids.size()
 		d.process_mode = Node.PROCESS_MODE_PAUSABLE
 		d.nav = nav
 		d.squad = squad
@@ -110,6 +115,8 @@ func _ready() -> void:
 		droids.append(d)
 		d.destroyed.connect(_on_destroyed)
 	squad.droids = droids
+	if coop and Net.is_host():
+		squad.targets = [player]
 	if online:
 		seed(Net.match_seed)   # everyone gets the med kits in the same places
 	var index := -1
@@ -182,6 +189,8 @@ func respawn() -> void:
 	mates.sort()
 	var at: Vector3 = _spawns[team][maxi(0, mates.find(me)) % _spawns[team].size()]
 	var to: Vector3 = _spawns[1 - team][0] - at
+	if Net.mode == "coop":
+		to = -Vector3.FORWARD.rotated(Vector3.UP, PI)
 	last_attacker = 0
 	player.respawn(at + Vector3.UP * 0.1, atan2(-to.x, -to.z))
 
@@ -196,6 +205,9 @@ func move_avatar(id: int, pos: Vector3, yaw: float, crouch: float) -> void:
 		a.position = pos
 		add_child(a)
 		avatars[id] = a
+		if squad.targets.size() > 0:
+			a.add_to_group("mates")
+			squad.targets.append(a)
 	avatars[id].move_to(pos, yaw, crouch)
 
 ## A player went down (their body falls and stays a moment) or has to be removed at once.
@@ -204,11 +216,30 @@ func drop_avatar(id: int, fall := true) -> void:
 		return
 	var a = avatars[id]
 	avatars.erase(id)
+	squad.targets.erase(a)
+	a.remove_from_group("mates")
 	if fall:
 		a.fall()
 		get_tree().create_timer(6.0).timeout.connect(a.queue_free)
 	else:
 		a.queue_free()
+
+## Every droid as six numbers: position, heading, state (-1 once destroyed) and whether it sees.
+func droid_snapshot() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for d in droids:
+		var p: Vector3 = d.global_position
+		out.append_array(PackedFloat32Array([p.x, p.y, p.z, atan2(d.facing.x, d.facing.z), d.state if d.health > 0.0 else -1.0, 1.0 if d.sees else 0.0]))
+	return out
+
+func apply_droids(data: PackedFloat32Array) -> void:
+	for i in mini(droids.size(), data.size() / 6):
+		var k := i * 6
+		var d = droids[i]
+		if data[k + 4] < 0.0:
+			d.fall(-d.facing)
+		else:
+			d.sync_to(Vector3(data[k], data[k + 1], data[k + 2]), data[k + 3], int(data[k + 4]), data[k + 5] > 0.5)
 
 func apply_wall(op: Array) -> void:
 	if op[0] < 0 or op[0] >= _walls.size() or not is_instance_valid(_walls[op[0]]):

@@ -412,6 +412,18 @@ func _on_noise(pos: Vector3, loudness: float, kind: String) -> void:
 	set_state(S.INVESTIGATE)
 	go(guess)
 
+## Co-op: go after the closest player in sight, or the closest one if none are.
+func _pick_target() -> void:
+	var up: Array = squad.targets.filter(func(t): return is_instance_valid(t) and t.alive)
+	if up.is_empty():
+		return
+	up.sort_custom(func(a, b): return a.global_position.distance_squared_to(global_position) < b.global_position.distance_squared_to(global_position))
+	for t in up:
+		player = t
+		if can_see():
+			return
+	player = up[0]
+
 func can_see() -> bool:
 	if not player.alive:
 		return false
@@ -495,6 +507,8 @@ func _physics_process(delta: float) -> void:
 		_shoot(delta)
 
 func _think() -> void:
+	if not squad.targets.is_empty():
+		_pick_target()
 	sees = can_see()
 	if sees:
 		var d := global_position.distance_to(player.global_position)
@@ -617,6 +631,7 @@ func _shoot(delta: float) -> void:
 	if sees and hit.get("collider") == player:
 		player.take_damage(7.0)
 	Fx.tracer(from, hit.position if hit else aim, Color(1.0, 0.2, 0.12))
+	Net.droid_fired(from, hit.position if hit else aim)
 	Fx.play("blaster", from, -3.0)
 	Fx.flash(from, Color(1.0, 0.2, 0.1), 1.5, 3.0, 0.08)
 
