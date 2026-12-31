@@ -322,6 +322,12 @@ func use_charge() -> void:
 	else:
 		detonate()
 
+## What a charge would stick to right now: "" for nothing in reach, else the wall's kind.
+func wall_in_reach() -> String:
+	var q := PhysicsRayQueryParameters3D.create(eye(), eye() - camera.global_transform.basis.z * 2.2, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return hit.collider.kind if hit and hit.collider.is_in_group("walls") else ""
+
 func plant_charge() -> bool:
 	if charges <= 0 or not alive:
 		return false

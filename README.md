@@ -40,6 +40,7 @@ Everyone needs the same version of the game.
 
 ## How it plays
 - Thin walls take bullet holes you can see and shoot through. Brick only gives way to explosives.
+- Aim at a wall up close: if it can be breached, the screen says so. F sticks a charge, F again blows it. In Tehran the courtyard and yard walls come down.
 - Droids hear footsteps, gunfire and bullet impacts, so you can lure them.
 - An explosion covers quieter noises for about two seconds.
 - When one spots you, others try to flank while it holds the angle. Hurt droids take cover.

@@ -932,10 +932,45 @@ func _lot_wall(g: Geo, a: Vector2, b: Vector2, gates: Array = [], h := 2.8, key 
 		var pa: Vector2 = a + d * p[0]
 		var pb: Vector2 = a + d * p[1]
 		var out := Vector2(d.y, -d.x)
+		if h < 3.0:
+			# Yard and courtyard walls come down: charges and grenades open them.
+			_breakable_wall(pa, pb, h, key)
+			continue
 		_wallmesh(g, pa, pb, 0.0, h, 0.3, out, key, key, [], 7, true, false, true)
 		var mid := (pa + pb) * 0.5
 		var lenp := pa.distance_to(pb)
 		g.bbox("coping", Vector3(mid.x, h + 0.04, mid.y), Vector3(lenp + 0.06, 0.08, 0.38) if along_x else Vector3(0.38, 0.08, lenp + 0.06), 0.02)
+
+## A brick wall made of cells, with its coping in metre lengths that fall with what is under them.
+## Its length is rounded up to whole cells so it never stops short of the gatepost or corner.
+func _breakable_wall(a: Vector2, b: Vector2, h: float, key: String) -> void:
+	var d := (b - a).normalized()
+	var length := ceilf(a.distance_to(b) / Wall.CELL - 0.01) * Wall.CELL
+	var mid := (a + b) * 0.5
+	var pa := mid - d * length * 0.5
+	var pb := mid + d * length * 0.5
+	_wall(pa, pb, "brick", "bar", [], h)
+	var wall: Wall = walls.back()
+	var mat := _mat(key)
+	var panel: MeshInstance3D = wall.find_children("*", "MeshInstance3D", true, false)[0]
+	var skin := func(_w): panel.material_override = mat
+	skin.call(wall)
+	wall.changed.connect(skin)
+	var count := maxi(1, int(ceil(length)))
+	var step := length / count
+	var stone := _mat("coping" if MATS.has("coping") else key)
+	for i in count:
+		var cap := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(step - 0.008, 0.08, 0.38)
+		cap.mesh = box
+		cap.material_override = stone
+		cap.position = Vector3(-length * 0.5 + step * (i + 0.5), h + 0.04, 0)
+		wall.add_child(cap)
+		var held: Array[int] = []
+		for c in range(int(i * step / Wall.CELL), mini(wall.cols, int(ceil((i + 1) * step / Wall.CELL)))):
+			held.append((wall.rows - 1) * wall.cols + c)
+		wall._frames.append([cap, held])
 
 # --- the map ----------------------------------------------------------------------------------------
 
@@ -1947,7 +1982,7 @@ func _tapestry(center: Vector3, axis: Vector3, width: float) -> void:
 # Wall.gd still owns the cells, damage, collision and grid updates. Its mesh is
 # regenerated after each cut; reapply our worn masonry instead of the sci-fi finish.
 func _partition(a: Vector2,b: Vector2,level_y: float,inside := false) -> void:
-	_wall(a,b,"drywall" if inside else "brick","bar")
+	_wall(a,b,"drywall" if inside else "brick","bar",[],3.0 if inside else 2.8)
 	var wall: Wall = walls.back()
 	wall.position.y = level_y
 	var mat := _mat("screen" if inside else "brick")

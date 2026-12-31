@@ -42,6 +42,12 @@ func _draw() -> void:
 			_text(Net.banner, Vector2(c.x, 110), 24, Color.WHITE, true)
 		if not player.alive:
 			_text("You are down. " + {"tdm": "Back in a moment.", "elim": "Back next round.", "coop": "Back shortly if a teammate survives.", "bots": "Back in a moment.", "duel": "Back next round."}[Net.mode], Vector2(c.x, c.y + 60), 24, Color.WHITE, true)
+	if player.alive and not game.show_help:
+		var wall: String = player.wall_in_reach()
+		if not player.planted.is_empty():
+			_text("F: blow the charge (stand back)", Vector2(c.x, c.y + 140), 20, Color(1.0, 0.75, 0.25), true)
+		elif wall != "" and player.charges > 0:
+			_text("F: breach this wall" + ("   (bullets chip it too)" if wall == "drywall" else ""), Vector2(c.x, c.y + 140), 20, Color(1, 1, 1, 0.85), true)
 	if Fx.masked():
 		_text("NOISE COVER: move now", Vector2(c.x, 80), 26, Color(1.0, 0.75, 0.25), true)
 	if player.blocked and player.alive:

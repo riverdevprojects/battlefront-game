@@ -64,6 +64,7 @@ func build() -> void:
 	_environment()
 	_ground()
 	_walls()
+	_corner_posts()
 	_bar()
 	_kitchen()
 	_rooms()
@@ -84,8 +85,9 @@ func build() -> void:
 
 # --- walls and ground ----------------------------------------------------------------------
 
-func _wall(a: Vector2, b: Vector2, kind: String, style: String, cuts: Array = []) -> void:
+func _wall(a: Vector2, b: Vector2, kind: String, style: String, cuts: Array = [], height := 3.0) -> void:
 	var w := Wall.new()
+	w.height = height
 	w.setup(a, b, kind, Color.WHITE, style)
 	add_child(w)
 	for c in cuts:
@@ -94,6 +96,31 @@ func _wall(a: Vector2, b: Vector2, kind: String, style: String, cuts: Array = []
 	for c in cuts:
 		w.add_frame(c[0], c[1], c[2], c[3], trim)
 	walls.append(w)
+
+## Where two walls meet at a corner, each stops at the other's centre line, which leaves a
+## square notch outside. A post fills it.
+func _corner_posts() -> void:
+	var ends := {}
+	for w in walls:
+		for p in [w.a, w.b]:
+			var k: Vector2 = p.snapped(Vector2.ONE * 0.05)
+			if not ends.has(k):
+				ends[k] = []
+			ends[k].append(w)
+	for k in ends:
+		if ends[k].size() < 2:
+			continue
+		var t := 0.0
+		for w in ends[k]:
+			t = maxf(t, w.thickness)
+		var post := Fx.box(self, Vector3(t + 0.02, 3.02, t + 0.02), Vector3(k.x, 1.51, k.y), _paint(NAVY, 0.4, 0.3))
+		var body := StaticBody3D.new()
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = post.mesh.size
+		shape.shape = box
+		body.add_child(shape)
+		post.add_child(body)
 
 func _walls() -> void:
 	# Outer shell. Front door and windows face the street.
