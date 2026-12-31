@@ -218,6 +218,9 @@ func _droid_posts(bot_team: bool) -> Array:
 				var partner: Vector3 = posts[pair[1 - j]][0]
 				var at: Vector3 = posts[n][0]
 				var toward := partner - at
+				# A rooftop sniper's post names the street it watches; the rest face their partner.
+				if posts[n].size() > 2:
+					toward = posts[n][2]
 				toward.y = 0.0
 				by_index[n] = [posts[n], pair[2 + j], i, toward.normalized()]
 	var indices: Array = range(posts.size())
@@ -244,13 +247,16 @@ func _setup_droid(d, post: Array) -> void:
 	d.post = d.position
 	d.facing = post[3] if post[3] != Vector3.ZERO else Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)
 
-## Blue starts where the solo game does; orange as far from there as the map goes.
+## Blue starts where the solo game does; orange as far from there as the map goes, or at the
+## level's orange_base where it names one.
 func _team_spawns() -> Array:
 	var home: Vector3 = level.player_spawn
 	var far := home
 	for s in level.droid_spawns:
 		if s[0].distance_to(home) > far.distance_to(home):
 			far = s[0]
+	if level.get("orange_base") != null:
+		far = level.orange_base
 	var out: Array = []
 	for base in [home, far]:
 		var spots: Array = [base]

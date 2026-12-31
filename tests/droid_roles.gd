@@ -66,7 +66,10 @@ func _initialize() -> void:
 	check(not game.squad.flush(bomber), "bomber cannot throw repeatedly in the same instant")
 	check(not game.squad.flush(heavy), "heavy never throws a bomber grenade")
 	await bodies(game, r)
+	var kept: Array = [bomber.post, bomber.patrol]
 	await lob_in_streets(game, bomber, fx)
+	bomber.post = kept[0]
+	bomber.patrol = kept[1]
 	report_posts(game, r)
 	for bot in droids:
 		if bot.role == r.SNIPER and bot.health > 0.0:
@@ -187,7 +190,13 @@ func lob_in_streets(game, bomber, fx) -> void:
 	check(not is_instance_valid(g), "the lob went off")
 	check(miss < 3.0, "it goes off on the sighting, not rolling on past (%.2f m off)" % miss)
 
-## Not pass/fail: what the hand-placed Tehran posts can actually do, for review on the real map.
+## Street points (2 m grid) a rooftop sniper must see from its post and from every patrol point it
+## can walk to. Behind a 1 m parapet the alley right below is always hidden; this is what a parapet
+## corner over open ground manages (the old posts in the middle of the roofs saw 0 to 2).
+const MIN_STREET := 10
+
+## What the hand-placed Tehran posts can do on the real map. Snipers: asserted street sightlines.
+## Bombers: INFO on whether they can lob to their heavy's post.
 func report_posts(game, r: Dictionary) -> void:
 	var squad = game.squad
 	var space: PhysicsDirectSpaceState3D = game.get_world_3d().direct_space_state
@@ -207,24 +216,68 @@ func report_posts(game, r: Dictionary) -> void:
 			bomber.contact_pos = two[0].post
 			var spot: Vector3 = squad.throw_spot(bomber)
 			print("INFO  pair %d (%s) bomber %s -> heavy %s: %.1f m, lob from post %s, spot %s" % [id, roster, bomber.post, two[0].post, bomber.post.distance_to(two[0].post), direct, spot])
+			if id == 3:
+				# This bomber used to stand inside B11's west door, under a 3.2 m ceiling.
+				check(direct, "pair 3 bomber lobs straight down the alley to its heavy's post")
 		else:
 			var sniper = two[0]
-			for at in [sniper.post] + sniper.patrol:
-				var seen := [0, 0]
-				var total := [0, 0]
-				for x in range(1, int(game.level.extent.x), 2):
-					for z in range(1, int(game.level.extent.y), 2):
-						for y in [0.0, 3.2, 6.4, 9.6]:
-							var p := Vector3(x, y, z)
-							# Leave out its own roof: only views away from the post count.
-							if not game.nav.walkable(p) or absf(p.y - at.y) < 0.5 and p.distance_to(at) < 8.0:
-								continue
-							var k := 0 if y == 0.0 else 1
-							if p.distance_to(at) > 46.0:
-								continue
-							total[k] += 1
-							for h in [1.6, 1.05]:
-								if space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.68, p + Vector3.UP * h, 1)).is_empty():
-									seen[k] += 1
-									break
-				print("INFO  pair %d (%s) sniper at %s sees %d/%d street and %d/%d upper-floor/roof points within 46 m" % [id, roster, at, seen[0], total[0], seen[1], total[1]])
+			var spots: Array = [sniper.post]
+			for p: Vector3 in sniper.patrol:
+				if spots.all(func(q): return q.distance_to(p) > 0.01):
+					spots.append(p)
+			var lacking := false
+			for at: Vector3 in spots:
+				var v := view_counts(game, space, at)
+				print("INFO  pair %d (%s) sniper at %s sees %d/%d street and %d/%d upper-floor/roof points within 46 m" % [id, roster, at, v[0], v[1], v[2], v[3]])
+				check(v[0] >= MIN_STREET, "pair %d sniper at %s watches the street: %d points in sight (needs %d)" % [id, at, v[0], MIN_STREET])
+				lacking = lacking or v[0] < MIN_STREET
+				if at != sniper.post:
+					var route: PackedVector3Array = game.nav.path(sniper.post, at)
+					check(absf(at.y - sniper.post.y) < 0.35 and game.nav.walkable(at) and not route.is_empty() and route[route.size() - 1].distance_to(at) < 0.6 \
+						and Array(route).all(func(q): return absf(q.y - sniper.post.y) < 0.35), "pair %d sniper can walk to %s on its own roof" % [id, at])
+			if lacking:
+				suggest(game, space, sniper.post)
+
+## [street seen, street total, upper seen, upper total]: walkable points on a 2 m grid within the
+## sniper's 46 m that an eye at `at` sees, with the rays Droid.can_see uses (eye 1.68 m up, to a
+## standing target's head or chest). Its own roof is left out.
+func view_counts(game, space: PhysicsDirectSpaceState3D, at: Vector3) -> Array:
+	var seen := [0, 0]
+	var total := [0, 0]
+	for x in range(1, int(game.level.extent.x), 2):
+		for z in range(1, int(game.level.extent.y), 2):
+			for y in [0.0, 3.2, 6.4, 9.6]:
+				var p := Vector3(x, y, z)
+				if not game.nav.walkable(p) or absf(p.y - at.y) < 0.5 and p.distance_to(at) < 8.0:
+					continue
+				if p.distance_to(at) > 46.0:
+					continue
+				var k := 0 if y == 0.0 else 1
+				total[k] += 1
+				for h in [1.6, 1.05]:
+					if space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.68, p + Vector3.UP * h, 1)).is_empty():
+						seen[k] += 1
+						break
+	return [seen[0], total[0], seen[1], total[1]]
+
+## Only after a failure: the path-grid cells along the edges of this roof within 10 m of the post
+## that see the most street, so the post can be moved in one go.
+func suggest(game, space: PhysicsDirectSpaceState3D, post: Vector3) -> void:
+	var nav = game.nav
+	var cell := 0.4
+	var x0 := (floorf(post.x / cell) + 0.5) * cell
+	var z0 := (floorf(post.z / cell) + 0.5) * cell
+	var found: Array = []
+	for i in range(-25, 26):
+		for j in range(-25, 26):
+			var p := Vector3(x0 + i * cell, post.y, z0 + j * cell)
+			if not nav.walkable(p):
+				continue
+			var edge := false
+			for step in [Vector3(cell, 0, 0), Vector3(-cell, 0, 0), Vector3(0, 0, cell), Vector3(0, 0, -cell)]:
+				edge = edge or not nav.walkable(p + step)
+			if edge:
+				found.append([view_counts(game, space, p)[0], p])
+	found.sort_custom(func(a, b): return a[0] > b[0])
+	for f in found.slice(0, 6):
+		print("INFO    better cell near %s: %s sees %d street points" % [post, f[1], f[0]])

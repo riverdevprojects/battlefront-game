@@ -1286,6 +1286,31 @@ func _milad() -> void:
 
 # --- droids, pickups --------------------------------------------------------------------------------
 
+## Firing positions of the four rooftop snipers (spawns 3, 9, 14 and 35 in main.gd's TEHRAN_PAIRS):
+## [post, patrol, heading it watches]. A droid's eye is 1.68 m above the roof and a parapet is 1.0 m
+## tall and 0.35 m thick, so an eye d metres behind its inner face only sees street ground more than
+## about 14 * (d + 0.35) m out across it. The alley right under a roof is out of sight from anywhere
+## on it; a parapet corner that faces open yards or runs down a long street is not. Each post is
+## 0.33 m inside such a corner (the path grid needs its cell centre over 0.3 m from the wall, so a
+## patrol point, which a droid walks to, is a cell centre). B6 and B10 have one usable corner each,
+## and the B10 corner cell itself is taken by a dish, so that post is one cell north of it.
+## tests/droid_roles.gd asserts each of these sees enough street.
+const SNIPER_ROOFS := {
+	# South-west corner: west over the courtyard by B1 and down the main alley to the west.
+	"B3": [Vector3(20.82, 9.6, 21.18), [Vector3(20.82, 9.6, 21.18)], Vector3(-1, 0, -0.05)],
+	# South-east corner: east over the workshop yard and B11's courtyard; the north-west corner
+	# (behind the stair box) looks over the yards by the shed and B1's courtyard instead.
+	"B9": [Vector3(29.18, 9.6, 37.82), [Vector3(29.0, 9.6, 37.8), Vector3(21.0, 9.6, 26.2)], Vector3(1, 0, 0.15)],
+	# South-west corner: west along the main alley, over the courtyard wall.
+	"B6": [Vector3(53.68, 9.6, 21.18), [Vector3(53.68, 9.6, 21.18)], Vector3(-1, 0, 0.12)],
+	# South-east corner: over B11's courtyard, where its light partner waits.
+	"B10": [Vector3(46.32, 9.6, 35.55), [Vector3(46.32, 9.6, 35.55)], Vector3(0.85, 0, 0.53)],
+}
+
+## Where the orange team starts in team games. It used to come from the droid post farthest from
+## the player spawn, which was the old B6 sniper post; it stays there now that the sniper moved.
+var orange_base := Vector3(58.5, 9.6, 6.0)
+
 func _spawns() -> void:
 	droid_spawns = []
 	# Inside: the main room of every storey, patrolling along its long side. The houses next to the
@@ -1305,6 +1330,9 @@ func _spawns() -> void:
 			# Every other storey, so a house never holds a column of droids.
 			if (k + int(bd.id.substr(1))) % 2 == 1:
 				continue
+			if k == bd.n and SNIPER_ROOFS.has(bd.id):
+				droid_spawns.append(SNIPER_ROOFS[bd.id].duplicate(true))
+				continue
 			var y := k * STOREY
 			# Alternate ends so stacked droids don't stand in one column.
 			var a := room.position if k % 2 == 0 else room.end
@@ -1319,7 +1347,7 @@ func _spawns() -> void:
 			var pb := Vector3(b.x, y, b.y)
 			droid_spawns.append([pa.lerp(pb, 0.25), [pa, pb]])
 	# Roofs of the solid blocks.
-	droid_spawns.append([Vector3(58.5, 9.6, 6.0), [Vector3(58.5, 9.6, 3.0), Vector3(58.5, 9.6, 18.0)]])
+	droid_spawns.append(SNIPER_ROOFS["B6"].duplicate(true))
 	droid_spawns.append([Vector3(44.0, 3.2, 45.0), [Vector3(36.0, 3.2, 45.0), Vector3(46.5, 3.2, 45.0)]])
 	# Streets and yards.
 	for s in [[Vector3(31.5, 0, 4.0), Vector3(31.5, 0, 19.0)], [Vector3(20.0, 0, 23.7), Vector3(28.0, 0, 23.7)],
@@ -1335,12 +1363,14 @@ func _spawns() -> void:
 			[Vector3(37.0, 9.6, 21.0), Vector3(37.0, 9.6, 27.0)],
 			[Vector3(62.0, 0.0, 24.0), Vector3(56.0, 0.0, 24.0)],
 			[Vector3(51.0, 6.4, 27.0), Vector3(57.0, 6.4, 27.0)],
-			[Vector3(50.0, 0.0, 33.0), Vector3(56.0, 0.0, 33.0)],
+			# The bomber paired with the heavy at the alley's east end: at the mouth of the gap
+			# between B10 and B11, with a clear lob down the alley, and back into the gap for cover.
+			[Vector3(48.2, 0.0, 24.6), Vector3(48.2, 0.0, 30.6)],
 			[Vector3(18.0, 6.4, 28.0), Vector3(12.0, 6.4, 28.0)],
 			[Vector3(42.0, 0.0, 2.0), Vector3(36.0, 0.0, 2.0)],
-			[Vector3(15.0, 0.0, 14.0), Vector3(15.0, 0.0, 20.0)],
-			[Vector3(45.0, 9.6, 35.0), Vector3(39.0, 9.6, 35.0)]]:
+			[Vector3(15.0, 0.0, 14.0), Vector3(15.0, 0.0, 20.0)]]:
 		droid_spawns.append([s[0], [s[0], s[1]]])
+	droid_spawns.append(SNIPER_ROOFS["B10"].duplicate(true))
 	# Med kits are not listed here: main.gd scatters them anew every round.
 	pickups = [["armor", Vector3(25.0, 9.6 + 0.4, 15.0)], ["ammo", Vector3(40.0, 0.4, 39.0)],
 		["ammo", Vector3(14.5, 6.4 + 0.4, 6.0)], ]
