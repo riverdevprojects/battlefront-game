@@ -205,7 +205,7 @@ func _process(delta: float) -> void:
 
 	var i := current
 	var long := i < 3
-	var hip := Vector3(0.155, -0.152, -0.33) if long else Vector3(0.14, -0.15, -0.38)
+	var hip := Vector3(0.155, -0.152, -0.33) if long else Vector3(0.13, -0.135, -0.47)   # pistol held out at arm's length
 	if i == 0:
 		hip = Vector3(0.132, -0.128, -0.3)   # up and in, so both arms frame the carbine
 	if i == 2:
@@ -448,13 +448,13 @@ func _grip(left: bool, across: Vector3, back: Vector3, centre: Vector3, lift := 
 ## Turns a resting hand round the bar it holds until the wrist is close to straight with the
 ## forearm that reaches it, so the arm never looks broken. What the bar cannot give, a small
 ## tilt does.
-func _settle(xf: Transform3D, elbow: Vector3) -> Transform3D:
+func _settle(xf: Transform3D, elbow: Vector3, span := 14) -> Transform3D:
 	var centre := xf * Vector3(0, -0.037, -0.074)
 	var axis := xf.basis.x.normalized()
 	var fore := xf.basis * Vector3(0, 0.07, 0.997)
 	var best := 0.0
 	var cost := 100.0
-	for step in range(-14, 15):
+	for step in range(-span, span + 1):
 		var a := step * 0.08
 		var c := (Basis(axis, a) * fore).angle_to(elbow) + 0.2 * absf(a)
 		if c < cost:
@@ -537,6 +537,12 @@ func _build(i: int) -> Node3D:
 			_l_handle.append(_grip(true, Vector3(0, 0, -1), Vector3(-0.25, 1, 0), Vector3(0, 0.03, -0.01), 0.043, 0.07))
 	_r_rest[i] = _settle(_r_rest[i], ELBOW_R[i])
 	_l_rest[i] = _settle(_l_rest[i], ELBOW_L[i])
+	# The same for the reload grips, which can turn right round: an elbow must never end up
+	# above the hand that it feeds.
+	_l_mag[i] = _settle(_l_mag[i], ELBOW_L[i], 36)
+	_l_handle[i] = _settle(_l_handle[i], ELBOW_L[i] + ELBOW_REACH, 36)
+	if i == 2:
+		_r_bolt = _settle(_r_bolt, ELBOW_R[i], 36)
 	mag.transform = mag_rest
 	_mag_rest.append(mag_rest)
 	_handle_rest.append(handle.transform)

@@ -95,6 +95,26 @@ for v in used:
     pos[v] = to_hand(verts[v].tolist())
 
 
+# Manny's arm reads as a stick from behind the eyes: thicken it around its own bones, most
+# through the middle of the forearm, not at all at the wrist, so the glove still fits.
+_elbow, _shoulder = to_hand(where["lowerarm_r"]), to_hand(where["upperarm_r"])
+for v in used:
+    total = sum(vw[v].values())
+    arm_share = sum(w for bone, w in vw[v].items() if bone in ("wr", "mid", "fore", "upper")) / total
+    if arm_share <= 0.0:
+        continue
+    best = None
+    for a0, b0 in ((Vector(), _elbow), (_elbow, _shoulder)):
+        d = b0 - a0
+        t = max(0.0, min(1.0, (pos[v] - a0).dot(d) / d.length_squared))
+        on = a0 + d * t
+        if best is None or (pos[v] - on).length < (pos[v] - best[0]).length:
+            best = (on, (on - Vector()).length)
+    on, along = best
+    ease = max(0.0, min(1.0, along / (_elbow.length * 0.55)))
+    pos[v] = on + (pos[v] - on) * (1.0 + 0.24 * ease * ease * (3.0 - 2.0 * ease) * arm_share)
+
+
 def B(g):
     return Vector((g.x, -g.z, g.y))
 
