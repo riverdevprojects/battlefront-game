@@ -46,6 +46,7 @@ func coop(game) -> void:
 		for i in 6:
 			first.take_hit(40.0, first.global_position + Vector3.UP, Vector3.FORWARD)
 		check(await wait(func(): return first.health <= 0.0), "the droid falls here too")
+		check(game.player.kill_marker > 0.0, "and our kill is confirmed")
 		check(await wait(func(): return game.player.health < 100.0), "droid damage reaches us (%.0f)" % game.player.health)
 		check(await wait(func(): return game.droids_left() == 0), "all destroyed here too")
 

@@ -5,6 +5,7 @@ extends "res://scripts/droid.gd"
 var index := 0
 var _goal := Vector3.ZERO
 var _goal_yaw := 0.0
+var _hit_by_us := -10.0  # when we last landed a hit on it
 
 func _ready() -> void:
 	squad = preload("res://scripts/avatar.gd").NoSquad.new()
@@ -40,8 +41,12 @@ func take_hit(damage: float, point: Vector3, dir: Vector3) -> void:
 	_react(damage, point, dir, point.y - global_position.y > 1.55)
 	Fx.burst(point, Color(1.0, 0.75, 0.25), 14, 3.5, 0.025, 0.35)
 	Net.droid_hit(index, damage, point, dir)
+	_hit_by_us = Fx.clock
 
 func fall(dir: Vector3) -> void:
 	if health > 0.0:
 		health = 0.0
 		_die(dir)
+		# The host decides when it falls; if we had just hit it, that was our kill.
+		if Fx.clock - _hit_by_us < 0.8 and player.has_method("confirm_kill"):
+			player.confirm_kill()

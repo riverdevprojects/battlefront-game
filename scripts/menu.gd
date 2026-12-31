@@ -14,6 +14,7 @@ var page := ""
 var _box: VBoxContainer
 var _rooms: VBoxContainer
 var _status: Label
+var _scroll: ScrollContainer  # the lobby's player lists
 var _stale := false  # the lobby changed while a dropdown was open
 var _hero
 
@@ -110,12 +111,16 @@ func show_page(name: String) -> void:
 	page = name
 	var had := get_viewport().gui_get_focus_owner()
 	var keep := str(had.get_meta("key", "")) if had != null and is_ancestor_of(had) else ""
+	var at := _scroll.scroll_vertical if same and is_instance_valid(_scroll) else 0
 	for c in _box.get_children():
 		_box.remove_child(c)
 		c.queue_free()
 	_rooms = null
 	Net.browse(name == "online")
 	call("_page_" + name)
+	if at > 0 and name == "lobby":
+		# Once the list has its height again, go back to where the host was looking.
+		_scroll.set_deferred.call_deferred("scroll_vertical", at)
 	# Keyboard focus: where it was after a refresh, else the first button.
 	var buttons := _box.find_children("*", "Button", true, false).filter(func(b): return not b.disabled)
 	for b in buttons:
@@ -422,6 +427,7 @@ func _page_lobby() -> void:
 		sides.add_child(column)
 	# A full room scrolls, so the buttons under it never leave the screen.
 	var scroll := ScrollContainer.new()
+	_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
 	sides.size_flags_horizontal = Control.SIZE_EXPAND_FILL
