@@ -100,7 +100,16 @@ func _status() -> void:
 		draw_rect(Rect2(base + Vector2(48, -1), Vector2(158.0 * player.armor / 75.0, 4)), Color(0.45, 0.75, 1.0))
 	var right := Vector2(size.x - 36, size.y - 40)
 	_text(w.name.to_upper(), right + Vector2(-330, -48), 16, Color(0.8, 0.84, 0.88))
-	_text("RELOADING" if player.reloading > 0.0 else "%d" % player.ammo[player.weapon], right + Vector2(-330, 0), 24 if player.reloading > 0.0 else 44)
+	var left: int = player.ammo[player.weapon]
+	var dry: bool = player.reloading <= 0.0 and left <= maxi(1, int(player.WEAPONS[player.weapon].mag) / 5)
+	_text("RELOADING" if player.reloading > 0.0 else "%d" % left, right + Vector2(-330, 0), 24 if player.reloading > 0.0 else 44, Color(1.0, 0.45, 0.25) if dry else Color.WHITE)
+	# Say what to do before the gun clicks empty.
+	if dry and player.alive and not game.show_help:
+		var spare: int = player.reserve[player.weapon]
+		if spare > 0:
+			_text("R: reload", Vector2(size.x * 0.5, size.y * 0.5 + 42), 20, Color(1.0, 0.75, 0.25), true)
+		elif left == 0:
+			_text("Out of ammo: 1 to 4 switches weapon", Vector2(size.x * 0.5, size.y * 0.5 + 42), 20, Color(1.0, 0.45, 0.25), true)
 	if player.reloading <= 0.0:
 		_text("| %d" % player.reserve[player.weapon], right + Vector2(-268, 0), 22, Color(0.75, 0.78, 0.82))
 	# Grenades and charges.
