@@ -11,6 +11,7 @@ func check(ok: bool, what: String) -> void:
 func _initialize() -> void:
 	await process_frame
 	var fx := root.get_node("Fx")
+	Droid = load("res://scripts/droid.gd")
 	load("res://scripts/main.gd").map = "tehran"
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
@@ -64,5 +65,166 @@ func _initialize() -> void:
 	check(game.squad.flush(bomber), "bomber throws at a recent hidden position")
 	check(not game.squad.flush(bomber), "bomber cannot throw repeatedly in the same instant")
 	check(not game.squad.flush(heavy), "heavy never throws a bomber grenade")
+	await bodies(game, r)
+	await lob_in_streets(game, bomber, fx)
+	report_posts(game, r)
+	for bot in droids:
+		if bot.role == r.SNIPER and bot.health > 0.0:
+			check(absf(bot.global_position.y - bot.post.y) < 0.4, "sniper at %s still holds its roof" % bot.post)
 	print("FAILURES: %d" % fails)
 	quit(1 if fails else 0)
+
+const MK := preload("res://scripts/meshkit.gd")
+var Droid: GDScript  # loaded after autoloads exist
+const BODY := ["pelvis", "spine", "chest", "neck", "head", "eye", "thigh", "shin", "foot", "upper", "fore"]
+
+## The full-detail mesh on one bone (a far droid in a crowd draws a merged copy instead).
+func full_mesh(bot, node: MeshInstance3D) -> Mesh:
+	var i: int = bot._meshes.find(node)
+	return bot._full[i] if i >= 0 else node.mesh
+
+func wears_role(bot) -> bool:
+	var nodes := {"pelvis": bot._hips, "spine": bot._spine, "chest": bot._chest, "neck": bot._neck, "head": bot._head, "eye": bot._eye,
+		"thigh": bot._legs[0], "shin": bot._shins[1], "foot": bot._feet[0], "upper": bot._upper[1], "fore": bot._fore[0]}
+	for part in nodes:
+		var want := MK.cached(Droid.body_key(part, bot.role))
+		if want == null or full_mesh(bot, nodes[part]) != want:
+			return false
+	return true
+
+## A droid at rest, frozen: no thinking, no walking, idle clock at zero.
+func probe(game, role: int, at: Vector3):
+	var d = Droid.new()
+	d.role = role
+	d.process_mode = Node.PROCESS_MODE_DISABLED
+	d.nav = game.nav
+	d.squad = game.squad
+	d.player = game.player
+	d.position = at
+	game.add_child(d)
+	d._idle = 0.0
+	d._animate(0.0)
+	return d
+
+## The four specialists differ by outline on the same skeleton, pose and hit capsule.
+func bodies(game, r: Dictionary) -> void:
+	check(game.droids.all(func(bot): return wears_role(bot)), "every Tehran droid wears its own role's body (stock droids the stock one)")
+	var probes := {}
+	for role in [r.STANDARD, r.SNIPER, r.HEAVY, r.LIGHT, r.BOMBER]:
+		probes[role] = probe(game, role, Vector3(4.0 + role * 3.0, 40.0, 4.0))
+	var std = probes[r.STANDARD]
+	var body := {}
+	var chest := {}
+	for role in probes:
+		var p = probes[role]
+		body[role] = p.silhouette_bounds()
+		chest[role] = MK.cached(Droid.body_key("chest", role)).get_aabb()
+		print("INFO  role %d  body w %.3f d %.3f top %.3f   chest w %.3f d %.3f" % [role, body[role].size.x, body[role].size.z, body[role].end.y, chest[role].size.x, chest[role].size.z])
+		var shapes: Array = p.find_children("*", "CollisionShape3D", false, false)
+		var cap = shapes[0].shape if shapes.size() == 1 else null
+		check(cap is CapsuleShape3D and is_equal_approx(cap.radius, 0.28) and is_equal_approx(cap.height, 1.8) and is_equal_approx(shapes[0].position.y, 0.9), "role %d keeps the stock hit capsule" % role)
+		check(body[role].end.y <= 1.84, "role %d stays inside the capsule's height (top %.2f)" % [role, body[role].end.y])
+		if role == r.STANDARD:
+			continue
+		check(BODY.all(func(part): return MK.cached(Droid.body_key(part, role)) != MK.cached(Droid.body_key(part, r.STANDARD))), "role %d has its own body parts" % role)
+		var same: bool = p._hips.transform.is_equal_approx(std._hips.transform) and p._head.transform.is_equal_approx(std._head.transform) \
+			and p._gun.transform.is_equal_approx(std._gun.transform) and p._gun_tip.position.y == std._gun_tip.position.y
+		for i in 2:
+			same = same and p._hands[i].transform.is_equal_approx(std._hands[i].transform) and p._feet[i].transform.is_equal_approx(std._feet[i].transform) \
+				and p._upper[i].transform.is_equal_approx(std._upper[i].transform) and p._shins[i].transform.is_equal_approx(std._shins[i].transform)
+		check(same, "role %d keeps the stock joints, pose and grips" % role)
+	var top := func(role): return body[role].end.y
+	check(chest[r.HEAVY].size.x >= chest[r.STANDARD].size.x + 0.06, "heavy shoulders are wider than stock")
+	check(chest[r.SNIPER].size.x <= chest[r.STANDARD].size.x - 0.08 and body[r.SNIPER].size.x <= body[r.STANDARD].size.x - 0.025, "sniper is narrow")
+	check([r.HEAVY, r.LIGHT, r.BOMBER].all(func(role): return top.call(r.SNIPER) >= top.call(role) + 0.04), "sniper stands tallest of the four")
+	check(chest[r.LIGHT].size.x <= chest[r.STANDARD].size.x - 0.06 and top.call(r.LIGHT) <= top.call(r.SNIPER) - 0.05, "light is lean and compact")
+	check(chest[r.BOMBER].size.z >= chest[r.STANDARD].size.z + 0.08, "bomber carries a deep torso and canister rack")
+	check(body[r.BOMBER].size.x / top.call(r.BOMBER) >= body[r.STANDARD].size.x / top.call(r.STANDARD) + 0.03, "bomber is squat: wide for its height")
+	for p in probes.values():
+		p.queue_free()
+	await process_frame
+
+## A lob in real Tehran streets: the solid B6 block stands between a yard and a street corner.
+func lob_in_streets(game, bomber, fx) -> void:
+	var squad = game.squad
+	squad._next_grenade = 0.0
+	bomber.post = Vector3(48, 0, 17)
+	bomber.patrol = [Vector3(48, 0, 14), Vector3(48, 0, 20)]
+	bomber.global_position = bomber.post
+	bomber.velocity = Vector3.ZERO
+	bomber.contact_pos = Vector3(58.5, 0, 24)
+	bomber.contact_at = fx.clock - 2.0
+	bomber.facing = Vector3(1, 0, 0.67).normalized()
+	check(not squad.can_lob(bomber) and not squad.flush(bomber), "no lob through the B6 block")
+	var spot: Vector3 = squad.throw_spot(bomber)
+	print("INFO  B6 throw spot %s" % spot)
+	check(spot != Vector3.INF and spot.distance_to(bomber.post) <= load("res://scripts/squad.gd").LEASH, "a blocked bomber finds a spot near its post with a clear lob")
+	if spot == Vector3.INF:
+		return
+	bomber.global_position = spot
+	var to: Vector3 = bomber.contact_pos
+	bomber.facing = Vector3(to.x - spot.x, 0, to.z - spot.z).normalized()
+	bomber.contact_at = fx.clock - 2.0
+	check(squad.can_lob(bomber), "the spot it picked has the lob")
+	var Grenade = load("res://scripts/grenade.gd")
+	var before: Array = game.get_children().filter(func(n): return n.get_script() == Grenade)
+	check(squad.flush(bomber), "and it throws from there")
+	var thrown: Array = game.get_children().filter(func(n): return n.get_script() == Grenade and n not in before)
+	check(thrown.size() == 1, "one grenade in the air")
+	if thrown.size() != 1:
+		return
+	game.show_help = false  # the briefing pauses the tree, which stops rigid bodies from moving
+	paused = false
+	var g = thrown[0]
+	var last: Vector3 = g.global_position
+	var frames := 0
+	while is_instance_valid(g) and frames < 240:
+		last = g.global_position
+		await physics_frame
+		frames += 1
+	var miss := Vector2(last.x - to.x, last.z - to.z).length()
+	print("INFO  lob went off %.2f m from the sighting, %.2f m up, after %d frames" % [miss, last.y - to.y, frames])
+	check(not is_instance_valid(g), "the lob went off")
+	check(miss < 3.0, "it goes off on the sighting, not rolling on past (%.2f m off)" % miss)
+
+## Not pass/fail: what the hand-placed Tehran posts can actually do, for review on the real map.
+func report_posts(game, r: Dictionary) -> void:
+	var squad = game.squad
+	var space: PhysicsDirectSpaceState3D = game.get_world_3d().direct_space_state
+	var pairs := {}
+	for bot in game.droids:
+		if bot.pair_id >= 0:
+			pairs[bot.pair_id] = pairs.get(bot.pair_id, []) + [bot]
+	for id in pairs:
+		var two: Array = pairs[id]
+		two.sort_custom(func(a, b): return a.role < b.role)
+		var roster: String = "bots roster" if id < 4 else "solo/co-op only"
+		if two[0].role == r.HEAVY:
+			var bomber = two[1]
+			var to: Vector3 = two[0].post + Vector3.UP * 0.26
+			var direct: bool = not squad.lob(space, squad.hand_at(bomber.post, to), to).is_empty()
+			bomber.global_position = bomber.post
+			bomber.contact_pos = two[0].post
+			var spot: Vector3 = squad.throw_spot(bomber)
+			print("INFO  pair %d (%s) bomber %s -> heavy %s: %.1f m, lob from post %s, spot %s" % [id, roster, bomber.post, two[0].post, bomber.post.distance_to(two[0].post), direct, spot])
+		else:
+			var sniper = two[0]
+			for at in [sniper.post] + sniper.patrol:
+				var seen := [0, 0]
+				var total := [0, 0]
+				for x in range(1, int(game.level.extent.x), 2):
+					for z in range(1, int(game.level.extent.y), 2):
+						for y in [0.0, 3.2, 6.4, 9.6]:
+							var p := Vector3(x, y, z)
+							# Leave out its own roof: only views away from the post count.
+							if not game.nav.walkable(p) or absf(p.y - at.y) < 0.5 and p.distance_to(at) < 8.0:
+								continue
+							var k := 0 if y == 0.0 else 1
+							if p.distance_to(at) > 46.0:
+								continue
+							total[k] += 1
+							for h in [1.6, 1.05]:
+								if space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.68, p + Vector3.UP * h, 1)).is_empty():
+									seen[k] += 1
+									break
+				print("INFO  pair %d (%s) sniper at %s sees %d/%d street and %d/%d upper-floor/roof points within 46 m" % [id, roster, at, seen[0], total[0], seen[1], total[1]])

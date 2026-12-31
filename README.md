@@ -45,6 +45,7 @@ Everyone needs the same version of the game.
 - An explosion covers quieter noises for about two seconds.
 - When one spots you, others try to flank while it holds the angle. Hurt droids take cover.
 - In Tehran Rooftops, rooftop snipers share sightings with rushing light rifle droids. Heavy rifle droids hold back while their bomber partners lob grenades at your last seen spot. These pairs appear in solo, co-op, and Team vs Bots. The temple and ramen bar still use standard droids.
+- You can tell the specialists apart by shape: the sniper is tall and thin with a long neck, the heavy is broad and armoured, the light rifle droid is a lean, bare frame, and the bomber is squat with canisters on its back and hips.
 - Long guns can't be raised against a wall. The sidearm can.
 
 ## Still to come
@@ -56,6 +57,7 @@ skyscraper, drainage swimming), ships, mounts, loot and orbital strikes.
     godot --headless --path . --fixed-fps 60 -s tests/smoke.gd
     godot --headless --path . --fixed-fps 60 -s tests/droid_roles.gd
     godot --path . -s tests/shots.gd -- /tmp/shots
+    godot --path . -s tests/role_lineup.gd -- /tmp/lineup.png   # specialist line-up: also -side, -back, -silhouette, -bare
 
 Textures and models in `assets/` are CC0 from Poly Haven, see `assets/CREDITS.md`.
 The temple now uses scanned castle walls, cliffs, mountains and a real storm sky.

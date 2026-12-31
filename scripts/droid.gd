@@ -181,10 +181,16 @@ func _bone(parent: Node3D, part: String, pos: Vector3) -> Node3D:
 	parent.add_child(mi)
 	return mi
 
+## Specialists get their own body, not paint on the stock one; only the hands are shared.
+const ROLE_PARTS := ["pelvis", "spine", "chest", "neck", "head", "eye", "thigh", "shin", "foot", "upper", "fore", "blaster"]
+
+## Cache key of one part mesh for a role. Every copy of a role (host, joining player, respawn)
+## builds from the role alone, so they all share these meshes.
+static func body_key(part: String, r: int) -> String:
+	return "droid/" + part + ("/%d" % r if r != Role.STANDARD and part in ROLE_PARTS else "")
+
 func _mesh(part: String) -> ArrayMesh:
-	var key := "droid/" + part
-	if role != Role.STANDARD and part in ["chest", "blaster"]:
-		key += "/%d" % role
+	var key := body_key(part, role)
 	var m := MK.cached(key)
 	if m == null:
 		m = MK.store(key, _make(part))
@@ -209,6 +215,8 @@ static func _mat(kind: String) -> StandardMaterial3D:
 ## Part meshes, in bone space. Limb bones run down their local -Y from the joint, +Z faces
 ## the way the joint bends out (knee cap / elbow point), local X is the hinge axis.
 func _make(part: String) -> ArrayMesh:
+	if role != Role.STANDARD and part in ROLE_PARTS and part != "blaster":
+		return _make_role(part)
 	var b := MK.new()
 	var shell := _mat("shell")
 	var shell2 := _mat("shell2")
@@ -269,17 +277,6 @@ func _make(part: String) -> ArrayMesh:
 			b.cyl(steel, Vector3(0.09, 0.44, -0.16), 0.005, 0.25)
 			b.sphere(accent, Vector3(0.09, 0.57, -0.16), Vector3.ONE * 0.012)
 			b.cyl(frame, Vector3(0.09, 0.325, -0.16), 0.014, 0.025)
-			if role != Role.STANDARD:
-				var stripe := MK.mat(ROLE_MARK[role], 0.55, 0.25)
-				b.block(stripe, Vector3(0, 0.23, 0.154), Vector3(0.14, 0.065, 0.025), Vector3(-0.22, 0, 0), 0.008)
-				if role == Role.HEAVY:
-					for side in SIDE:
-						b.block(shell2, Vector3(side * 0.25, 0.36, 0), Vector3(0.21, 0.085, 0.25), Vector3(0, 0, -side * 0.3), 0.025)
-						b.block(stripe, Vector3(side * 0.302, 0.385, 0.025), Vector3(0.035, 0.03, 0.19), Vector3(0, 0, -side * 0.3), 0.006)
-				elif role == Role.BOMBER:
-					for x in [-0.105, 0.0, 0.105]:
-						b.cyl(stripe, Vector3(x, 0.22, -0.242), 0.047, 0.26, Vector3.ZERO, 1, 12)
-						b.cyl(steel, Vector3(x, 0.35, -0.242), 0.031, 0.025, Vector3.ZERO, 1, 12)
 		"neck":
 			b.cyl(frame, Vector3(0, 0.03, 0), 0.035, 0.07, Vector3.ZERO, 1, 12)
 			b.cyl(steel, Vector3(0, 0.03, 0), 0.042, 0.015, Vector3.ZERO, 1, 12)
@@ -410,6 +407,476 @@ func _make_blaster(b) -> void:
 	elif role == Role.HEAVY:
 		b.tube(gun, Vector3(0, 0.095, 0.355), 0.040, 0.025, 0.25, Vector3.ZERO, 2, 14)
 		b.block(poly, Vector3(0, -0.018, 0.14), Vector3(0.11, 0.09, 0.13), Vector3.ZERO, 0.012)
+
+# --- specialist bodies -------------------------------------------------------------------
+#
+# Same bones, joint positions, grips and collision capsule as the stock droid, so poses, aim,
+# hit boxes and what goes over the network are untouched. Only the shapes hung on those bones
+# change, so each role reads by its outline before colour or rifle:
+#   sniper  tall and narrow: slim limbs, small sloped shoulders, a long bare neck, a tall helm
+#   heavy   wide and plated: stacked pauldrons, a gorget the head sinks into, gauntlets, greaves
+#   light   lean and compact: bare struts with small plates, thin joints, a low wedge head
+#   bomber  squat and front-heavy: barrel chest pitched forward, low head, stout legs, canisters
+
+func _kit() -> Dictionary:
+	return {"shell": _mat("shell"), "shell2": _mat("shell2"), "accent": _mat("accent"), "frame": _mat("frame"),
+		"steel": _mat("steel"), "rubber": _mat("rubber"), "cell": _mat("cell"), "mark": MK.mat(ROLE_MARK[role], 0.55, 0.25)}
+
+## Where a role's head shape sits on the head bone (the bone itself never moves).
+func _head_offset() -> Vector3:
+	match role:
+		Role.LIGHT: return Vector3(0, -0.012, 0.01)
+		Role.BOMBER: return Vector3(0, -0.035, 0.025)
+	return Vector3.ZERO
+
+func _make_role(part: String) -> ArrayMesh:
+	var b := MK.new()
+	var k = _kit()   # untyped: parts read it as k.shell, k.frame, ...
+	match part:
+		"pelvis": _role_pelvis(b, k)
+		"spine": _role_spine(b, k)
+		"chest": _role_chest(b, k)
+		"neck": _role_neck(b, k)
+		"head", "eye":
+			b.base = Transform3D(Basis.IDENTITY, _head_offset())
+			if part == "head":
+				_role_head(b, k)
+			else:
+				_role_eye(b)
+		"upper": _role_upper(b, k)
+		"fore": _role_fore(b, k)
+		"thigh": _role_thigh(b, k)
+		"shin": _role_shin(b, k)
+		"foot": _role_foot(b, k)
+	return b.build()
+
+func _role_pelvis(b, k) -> void:
+	match role:
+		Role.SNIPER:
+			b.block(k.frame, Vector3.ZERO, Vector3(0.2, 0.09, 0.13), Vector3.ZERO, 0.018)
+			b.block(k.frame, Vector3(0, 0.045, 0), Vector3(0.21, 0.025, 0.14), Vector3.ZERO, 0.006)
+			for s in [-1.0, 1.0]:
+				b.cyl(k.frame, Vector3(s * 0.12, -0.03, 0), 0.04, 0.08, Vector3.ZERO, 0, 12)
+				b.block(k.shell, Vector3(s * 0.158, -0.02, 0), Vector3(0.026, 0.1, 0.1), Vector3(0, 0, -s * 0.08), 0.008)
+			# Long narrow flaps front and back draw the figure out.
+			b.block(k.shell, Vector3(0, -0.075, 0.08), Vector3(0.1, 0.2, 0.02), Vector3(-0.12, 0, 0), 0.008, 1, Vector2(0.55, 1), Vector2.ONE)
+			b.block(k.mark, Vector3(0, -0.05, 0.092), Vector3(0.026, 0.11, 0.01), Vector3(-0.12, 0, 0), 0.003)
+			b.block(k.shell2, Vector3(0, -0.065, -0.08), Vector3(0.11, 0.18, 0.02), Vector3(0.12, 0, 0), 0.008, 1, Vector2(0.55, 1), Vector2.ONE)
+		Role.HEAVY:
+			b.block(k.frame, Vector3.ZERO, Vector3(0.28, 0.11, 0.17), Vector3.ZERO, 0.02)
+			b.block(k.shell2, Vector3(0, 0.05, 0), Vector3(0.31, 0.04, 0.2), Vector3.ZERO, 0.01)
+			for s in [-1.0, 1.0]:
+				b.cyl(k.frame, Vector3(s * 0.13, -0.03, 0), 0.056, 0.11, Vector3.ZERO, 0, 12)
+				# Hanging hip plates outside the thighs.
+				b.block(k.shell, Vector3(s * 0.248, -0.06, 0), Vector3(0.045, 0.2, 0.19), Vector3(0, 0, -s * 0.2), 0.014, 1, Vector2(1, 0.9), Vector2.ONE)
+				b.block(k.mark, Vector3(s * 0.274, -0.11, 0), Vector3(0.012, 0.04, 0.15), Vector3(0, 0, -s * 0.2), 0.004)
+				b.cyl(k.steel, Vector3(s * 0.272, 0.0, 0), 0.02, 0.012, Vector3(0, 0, -s * 0.2), 0, 10)
+			b.block(k.shell, Vector3(0, -0.05, 0.105), Vector3(0.2, 0.16, 0.035), Vector3(-0.28, 0, 0), 0.01, 1, Vector2(0.85, 1), Vector2.ONE)
+			b.block(k.shell2, Vector3(0, -0.04, -0.105), Vector3(0.22, 0.14, 0.035), Vector3(0.25, 0, 0), 0.01, 1, Vector2(0.9, 1), Vector2.ONE)
+		Role.LIGHT:
+			b.block(k.frame, Vector3.ZERO, Vector3(0.2, 0.08, 0.12), Vector3.ZERO, 0.016)
+			b.block(k.frame, Vector3(0, 0.042, 0), Vector3(0.21, 0.02, 0.13), Vector3.ZERO, 0.005)
+			for s in [-1.0, 1.0]:
+				b.cyl(k.frame, Vector3(s * 0.12, -0.03, 0), 0.034, 0.07, Vector3.ZERO, 0, 10)
+				b.cyl(k.accent, Vector3(s * 0.157, -0.03, 0), 0.02, 0.01, Vector3.ZERO, 0, 10)
+			b.block(k.shell, Vector3(0, -0.03, 0.07), Vector3(0.11, 0.08, 0.018), Vector3(-0.25, 0, 0), 0.006, 1, Vector2(0.6, 1), Vector2.ONE)
+			b.block(k.shell2, Vector3(0, -0.02, -0.07), Vector3(0.12, 0.07, 0.018), Vector3(0.25, 0, 0), 0.006)
+		Role.BOMBER:
+			b.block(k.frame, Vector3.ZERO, Vector3(0.28, 0.11, 0.17), Vector3.ZERO, 0.02)
+			b.block(k.shell2, Vector3(0, 0.05, 0.005), Vector3(0.33, 0.045, 0.21), Vector3.ZERO, 0.012)
+			for s in [-1.0, 1.0]:
+				b.cyl(k.frame, Vector3(s * 0.13, -0.03, 0), 0.055, 0.1, Vector3.ZERO, 0, 12)
+				# A fat canister slung from the belt at each hip, clear of the thighs.
+				var at := Vector3(s * 0.262, -0.035, 0.03)
+				b.cyl(k.mark, at, 0.056, 0.15, Vector3.ZERO, 1, 14)
+				b.sphere(k.mark, at + Vector3(0, -0.075, 0), Vector3(0.056, 0.032, 0.056))
+				b.cyl(k.frame, at + Vector3(0, 0.035, 0), 0.059, 0.014, Vector3.ZERO, 1, 14)
+				b.cyl(k.frame, at + Vector3(0, -0.035, 0), 0.059, 0.014, Vector3.ZERO, 1, 14)
+				b.cyl(k.steel, at + Vector3(0, 0.085, 0), 0.03, 0.022, Vector3.ZERO, 1, 10)
+				b.block(k.frame, Vector3(s * 0.2, 0.03, 0.03), Vector3(0.08, 0.025, 0.03))
+			b.block(k.shell, Vector3(0, -0.045, 0.11), Vector3(0.22, 0.13, 0.03), Vector3(-0.3, 0, 0), 0.01, 1, Vector2(0.85, 1), Vector2.ONE)
+			b.block(k.shell2, Vector3(0, -0.03, -0.105), Vector3(0.24, 0.11, 0.03), Vector3(0.22, 0, 0), 0.01)
+
+func _role_spine(b, k) -> void:
+	match role:
+		Role.SNIPER:
+			# A long bare column of thin discs.
+			for i in 4:
+				b.cyl(k.frame, Vector3(0, 0.015 + i * 0.045, 0), 0.042, 0.02, Vector3.ZERO, 1, 12)
+				b.cyl(k.steel, Vector3(0, 0.037 + i * 0.045, 0), 0.026, 0.025, Vector3.ZERO, 1, 10)
+			b.block(k.shell2, Vector3(0, 0.1, 0.045), Vector3(0.08, 0.12, 0.02), Vector3(0.06, 0, 0), 0.006)
+			for s in [-1.0, 1.0]:
+				b.cable(k.rubber, PackedVector3Array([Vector3(s * 0.055, -0.02, 0.02), Vector3(s * 0.07, 0.09, 0.03), Vector3(s * 0.06, 0.2, 0.025)]), 0.009)
+		Role.HEAVY:
+			for i in 3:
+				b.cyl(k.frame, Vector3(0, 0.02 + i * 0.055, 0), 0.07, 0.03, Vector3.ZERO, 1, 14)
+				b.cyl(k.steel, Vector3(0, 0.047 + i * 0.055, 0), 0.045, 0.03, Vector3.ZERO, 1, 12)
+			b.block(k.shell, Vector3(0, 0.1, 0.075), Vector3(0.2, 0.15, 0.035), Vector3(0.06, 0, 0), 0.01, 1, Vector2(0.85, 1), Vector2.ONE)
+			b.block(k.frame, Vector3(0, 0.06, 0.093), Vector3(0.21, 0.014, 0.03))
+			for s in [-1.0, 1.0]:
+				b.block(k.shell2, Vector3(s * 0.095, 0.1, 0.0), Vector3(0.03, 0.14, 0.13), Vector3(0, 0, s * 0.08), 0.008)
+		Role.LIGHT:
+			# Bare: a thin column, one strap, cables.
+			for i in 3:
+				b.cyl(k.frame, Vector3(0, 0.02 + i * 0.055, 0), 0.038, 0.022, Vector3.ZERO, 1, 10)
+				b.cyl(k.steel, Vector3(0, 0.047 + i * 0.055, 0), 0.024, 0.03, Vector3.ZERO, 1, 8)
+			b.block(k.shell2, Vector3(0, 0.1, 0.04), Vector3(0.05, 0.1, 0.012), Vector3(0.06, 0, 0), 0.004)
+			for s in [-1.0, 1.0]:
+				b.cable(k.rubber, PackedVector3Array([Vector3(s * 0.05, -0.02, 0.02), Vector3(s * 0.065, 0.09, 0.03), Vector3(s * 0.055, 0.2, 0.025)]), 0.008)
+		Role.BOMBER:
+			# Armoured gut that carries the weight forward.
+			b.cyl(k.frame, Vector3(0, 0.1, 0.0), 0.1, 0.18, Vector3.ZERO, 1, 16)
+			b.block(k.shell, Vector3(0, 0.095, 0.085), Vector3(0.21, 0.17, 0.06), Vector3(-0.08, 0, 0), 0.016, 1, Vector2(0.8, 0.9), Vector2.ONE)
+			b.block(k.mark, Vector3(0, 0.06, 0.118), Vector3(0.12, 0.022, 0.012), Vector3(-0.08, 0, 0), 0.004)
+			b.cyl(k.steel, Vector3(0, 0.005, 0.0), 0.075, 0.02, Vector3.ZERO, 1, 14)
+
+func _role_chest(b, k) -> void:
+	match role:
+		Role.SNIPER:
+			b.block(k.frame, Vector3(0, 0.15, -0.01), Vector3(0.22, 0.26, 0.16), Vector3.ZERO, 0.018)
+			# Narrow V torso that stops short of the neck.
+			b.block(k.shell, Vector3(0, 0.19, 0.005), Vector3(0.29, 0.22, 0.2), Vector3.ZERO, 0.026, 1, Vector2(0.58, 0.8), Vector2.ONE)
+			b.block(k.shell, Vector3(0, 0.2, 0.105), Vector3(0.17, 0.16, 0.04), Vector3(-0.18, 0, 0), 0.012, 1, Vector2(0.6, 1), Vector2.ONE)
+			b.block(k.mark, Vector3(0, 0.21, 0.127), Vector3(0.026, 0.11, 0.012), Vector3(-0.18, 0, 0), 0.004)
+			for s in [-1.0, 1.0]:
+				b.sphere(k.frame, Vector3(s * 0.2, 0.25, -0.01), Vector3.ONE * 0.045)
+				# Small sloped shoulder caps leave the arm joints and neck in the clear.
+				b.base = Transform3D(Basis.from_euler(Vector3(0, 0, -s * 0.5)), Vector3(s * 0.2, 0.285, -0.005))
+				b.block(k.shell, Vector3.ZERO, Vector3(0.1, 0.032, 0.13), Vector3.ZERO, 0.01, 1, Vector2.ONE, Vector2(0.8, 0.85))
+				b.block(k.accent, Vector3(0, -0.014, 0), Vector3(0.104, 0.01, 0.134), Vector3.ZERO, 0.003)
+				b.base = Transform3D.IDENTITY
+				for j in 3:
+					b.block(k.frame, Vector3(s * 0.112, 0.15 + j * 0.035, 0.02), Vector3(0.018, 0.012, 0.09))
+				b.cable(k.rubber, PackedVector3Array([Vector3(s * 0.05, 0.1, -0.15), Vector3(s * 0.09, 0.04, -0.09), Vector3(s * 0.06, -0.03, -0.02)]), 0.008)
+			b.cyl(k.frame, Vector3(0, 0.305, -0.01), 0.042, 0.025, Vector3.ZERO, 1, 12)
+			b.cyl(k.steel, Vector3(0, 0.322, -0.01), 0.034, 0.012, Vector3.ZERO, 1, 12)
+			# Tall slim power spine and a long mast.
+			b.block(k.shell2, Vector3(0, 0.2, -0.125), Vector3(0.12, 0.28, 0.07), Vector3.ZERO, 0.016, 1, Vector2(0.85, 1), Vector2.ONE)
+			for j in 4:
+				b.block(k.cell, Vector3(0, 0.12 + j * 0.04, -0.161), Vector3(0.07, 0.01, 0.01))
+			b.cyl(k.steel, Vector3(0.05, 0.44, -0.14), 0.005, 0.3)
+			b.sphere(k.accent, Vector3(0.05, 0.59, -0.14), Vector3.ONE * 0.011)
+		Role.HEAVY:
+			b.block(k.frame, Vector3(0, 0.15, -0.01), Vector3(0.32, 0.28, 0.21), Vector3.ZERO, 0.02)
+			b.block(k.shell, Vector3(0, 0.2, 0.0), Vector3(0.42, 0.27, 0.26), Vector3.ZERO, 0.032, 1, Vector2(0.72, 0.82), Vector2.ONE)
+			# Layered breastplate.
+			b.block(k.shell, Vector3(0, 0.2, 0.135), Vector3(0.3, 0.2, 0.05), Vector3(-0.2, 0, 0), 0.015, 1, Vector2(0.78, 1), Vector2.ONE)
+			b.block(k.shell2, Vector3(0, 0.12, 0.15), Vector3(0.24, 0.06, 0.04), Vector3(-0.2, 0, 0), 0.01)
+			b.block(k.mark, Vector3(0, 0.25, 0.163), Vector3(0.16, 0.05, 0.02), Vector3(-0.2, 0, 0), 0.006)
+			# Gorget: the head sits down in a high collar.
+			b.block(k.shell2, Vector3(0, 0.37, -0.075), Vector3(0.28, 0.1, 0.07), Vector3(0.3, 0, 0), 0.016)
+			b.cyl(k.frame, Vector3(0, 0.33, -0.01), 0.075, 0.04, Vector3.ZERO, 1, 14)
+			for s in [-1.0, 1.0]:
+				b.block(k.shell2, Vector3(s * 0.1, 0.36, 0.03), Vector3(0.07, 0.07, 0.16), Vector3(0, s * 0.5, 0), 0.012)
+				b.sphere(k.frame, Vector3(s * 0.2, 0.25, -0.01), Vector3.ONE * 0.062)
+				# Stacked pauldrons.
+				b.base = Transform3D(Basis.from_euler(Vector3(0, 0, -s * 0.32)), Vector3(s * 0.255, 0.35, 0.0))
+				b.block(k.shell, Vector3.ZERO, Vector3(0.19, 0.07, 0.27), Vector3.ZERO, 0.022, 1, Vector2.ONE, Vector2(0.85, 0.88))
+				b.block(k.accent, Vector3(0, 0.037, 0), Vector3(0.08, 0.012, 0.2), Vector3.ZERO, 0.004)
+				b.block(k.shell2, Vector3(s * 0.025, -0.06, 0), Vector3(0.15, 0.045, 0.25), Vector3(0, 0, -s * 0.15), 0.014)
+				b.block(k.mark, Vector3(s * 0.085, -0.07, 0), Vector3(0.025, 0.03, 0.2), Vector3(0, 0, -s * 0.15), 0.006)
+				b.base = Transform3D.IDENTITY
+				b.cable(k.rubber, PackedVector3Array([Vector3(s * 0.12, 0.09, -0.2), Vector3(s * 0.17, 0.03, -0.12), Vector3(s * 0.1, -0.03, -0.03)]), 0.012)
+			# Boxy pack.
+			b.block(k.shell2, Vector3(0, 0.19, -0.17), Vector3(0.3, 0.27, 0.12), Vector3.ZERO, 0.02)
+			for j in 3:
+				b.block(k.cell, Vector3(0, 0.13 + j * 0.04, -0.231), Vector3(0.16, 0.014, 0.01))
+			b.cyl(k.steel, Vector3(0.11, 0.42, -0.18), 0.006, 0.16)
+			b.sphere(k.accent, Vector3(0.11, 0.5, -0.18), Vector3.ONE * 0.012)
+		Role.LIGHT:
+			b.block(k.frame, Vector3(0, 0.16, -0.01), Vector3(0.22, 0.22, 0.15), Vector3.ZERO, 0.016)
+			# Short shell riding high, so the bare waist shows.
+			b.block(k.shell, Vector3(0, 0.23, 0.01), Vector3(0.29, 0.17, 0.19), Vector3.ZERO, 0.022, 1, Vector2(0.72, 0.8), Vector2.ONE)
+			b.block(k.shell, Vector3(0, 0.235, 0.105), Vector3(0.19, 0.11, 0.035), Vector3(-0.35, 0, 0), 0.01, 1, Vector2(0.55, 1), Vector2.ONE)
+			b.block(k.mark, Vector3(0, 0.25, 0.124), Vector3(0.1, 0.03, 0.012), Vector3(-0.35, 0, 0), 0.004)
+			for s in [-1.0, 1.0]:
+				# Bare ball joints under a light cap instead of shoulder plates.
+				b.sphere(k.frame, Vector3(s * 0.2, 0.25, -0.01), Vector3.ONE * 0.04)
+				b.sphere(k.shell, Vector3(s * 0.205, 0.278, -0.01), Vector3(0.05, 0.034, 0.055))
+				# Swept fins over the back.
+				b.block(k.shell2, Vector3(s * 0.065, 0.31, -0.13), Vector3(0.012, 0.15, 0.07), Vector3(-0.75, 0, s * 0.12), 0.004, 1, Vector2.ONE, Vector2(1, 0.4))
+				for j in 2:
+					b.block(k.frame, Vector3(s * 0.07, 0.09 + j * 0.03, 0.05), Vector3(0.05, 0.012, 0.05))
+				b.cable(k.rubber, PackedVector3Array([Vector3(s * 0.06, 0.13, -0.13), Vector3(s * 0.09, 0.06, -0.08), Vector3(s * 0.05, -0.03, -0.02)]), 0.007)
+			b.cyl(k.frame, Vector3(0, 0.32, -0.01), 0.045, 0.03, Vector3.ZERO, 1, 12)
+			b.block(k.shell2, Vector3(0, 0.2, -0.11), Vector3(0.18, 0.15, 0.05), Vector3.ZERO, 0.012)
+			for j in 2:
+				b.block(k.cell, Vector3(0, 0.18 + j * 0.035, -0.136), Vector3(0.09, 0.01, 0.008))
+			b.cyl(k.steel, Vector3(0.06, 0.36, -0.12), 0.004, 0.14)
+		Role.BOMBER:
+			b.block(k.frame, Vector3(0, 0.15, 0.0), Vector3(0.32, 0.26, 0.22), Vector3.ZERO, 0.02)
+			# Broad barrel chest pitched forward over the gut.
+			b.block(k.shell, Vector3(0, 0.19, 0.02), Vector3(0.46, 0.27, 0.29), Vector3.ZERO, 0.04, 1, Vector2(0.7, 0.78), Vector2.ONE, Vector2(0, 0.045))
+			b.block(k.shell2, Vector3(0, 0.13, 0.157), Vector3(0.26, 0.07, 0.03), Vector3(0.28, 0, 0), 0.01)
+			b.block(k.mark, Vector3(0, 0.2, 0.18), Vector3(0.2, 0.045, 0.014), Vector3(0.28, 0, 0), 0.005)
+			for s in [-1.0, 1.0]:
+				b.sphere(k.frame, Vector3(s * 0.2, 0.25, -0.01), Vector3.ONE * 0.06)
+				# Big rounded shoulder domes.
+				b.sphere(k.shell, Vector3(s * 0.215, 0.305, 0.02), Vector3(0.1, 0.075, 0.115), Vector3.ZERO, 14, 7)
+				b.cyl(k.accent, Vector3(s * 0.215, 0.275, 0.02), 0.098, 0.014, Vector3.ZERO, 1, 16)
+				# Feed hoses from the rack over the shoulders.
+				b.cable(k.rubber, PackedVector3Array([Vector3(s * 0.12, 0.36, -0.24), Vector3(s * 0.15, 0.4, -0.12), Vector3(s * 0.13, 0.36, 0.0)]), 0.013)
+			# Spare charges across the upper chest, clear of the rifle shoulder.
+			b.block(k.frame, Vector3(0.09, 0.255, 0.2), Vector3(0.2, 0.02, 0.025), Vector3(0.28, 0, 0))
+			for x in [0.03, 0.09, 0.15]:
+				b.cyl(k.mark, Vector3(x, 0.27, 0.213), 0.024, 0.075, Vector3(0.28, 0, 0), 1, 10)
+				b.cyl(k.steel, Vector3(x, 0.312, 0.225), 0.012, 0.015, Vector3(0.28, 0, 0), 1, 8)
+			# High rear collar; the head sits low in front of it.
+			b.block(k.shell2, Vector3(0, 0.36, -0.07), Vector3(0.28, 0.09, 0.08), Vector3(0.35, 0, 0), 0.016)
+			b.cyl(k.frame, Vector3(0, 0.33, -0.01), 0.065, 0.04, Vector3.ZERO, 1, 14)
+			# Canister rack: two big tanks in a frame.
+			b.block(k.shell2, Vector3(0, 0.2, -0.15), Vector3(0.26, 0.26, 0.05), Vector3.ZERO, 0.012)
+			for y in [0.07, 0.34]:
+				b.block(k.frame, Vector3(0, y, -0.2), Vector3(0.36, 0.04, 0.09), Vector3.ZERO, 0.008)
+			for s in [-1.0, 1.0]:
+				var c := Vector3(s * 0.095, 0.205, -0.245)
+				b.cyl(k.mark, c, 0.078, 0.3, Vector3.ZERO, 1, 16)
+				b.sphere(k.mark, c + Vector3(0, 0.15, 0), Vector3(0.078, 0.045, 0.078), Vector3.ZERO, 14, 5)
+				b.sphere(k.mark, c - Vector3(0, 0.15, 0), Vector3(0.078, 0.045, 0.078), Vector3.ZERO, 14, 5)
+				b.cyl(k.frame, c + Vector3(0, 0.09, 0), 0.081, 0.02, Vector3.ZERO, 1, 16)
+				b.cyl(k.frame, c - Vector3(0, 0.09, 0), 0.081, 0.02, Vector3.ZERO, 1, 16)
+				b.cyl(k.accent, c, 0.0805, 0.04, Vector3.ZERO, 1, 16)
+				b.cyl(k.steel, c + Vector3(0, 0.205, 0), 0.022, 0.04, Vector3.ZERO, 1, 10)
+				b.cyl(k.frame, c + Vector3(0, 0.228, 0), 0.032, 0.012, Vector3.ZERO, 1, 12)
+
+func _role_neck(b, k) -> void:
+	match role:
+		Role.SNIPER:
+			# Long and thin, standing clear of the low shoulders.
+			b.cyl(k.frame, Vector3(0, 0.015, 0), 0.024, 0.11, Vector3.ZERO, 1, 10)
+			b.cyl(k.steel, Vector3(0, 0.0, 0), 0.031, 0.012, Vector3.ZERO, 1, 10)
+			b.cyl(k.steel, Vector3(0, 0.05, 0), 0.029, 0.01, Vector3.ZERO, 1, 10)
+			for s in [-1.0, 1.0]:
+				b.rod(k.steel, Vector3(s * 0.034, -0.035, 0.015), Vector3(s * 0.026, 0.07, 0.03), 0.005)
+			b.cable(k.rubber, PackedVector3Array([Vector3(0, -0.03, -0.035), Vector3(0, 0.02, -0.04), Vector3(0, 0.075, -0.03)]), 0.008)
+		Role.HEAVY:
+			b.cyl(k.frame, Vector3(0, 0.03, 0), 0.05, 0.07, Vector3.ZERO, 1, 12)
+			b.cyl(k.steel, Vector3(0, 0.025, 0), 0.058, 0.02, Vector3.ZERO, 1, 12)
+		Role.LIGHT:
+			b.cyl(k.frame, Vector3(0, 0.03, 0), 0.028, 0.07, Vector3.ZERO, 1, 10)
+			b.cyl(k.steel, Vector3(0, 0.03, 0), 0.034, 0.012, Vector3.ZERO, 1, 10)
+			for s in [-1.0, 1.0]:
+				b.rod(k.steel, Vector3(s * 0.034, -0.01, 0.018), Vector3(s * 0.024, 0.07, 0.03), 0.004)
+		Role.BOMBER:
+			b.cyl(k.frame, Vector3(0, 0.025, 0), 0.048, 0.06, Vector3.ZERO, 1, 12)
+			b.cyl(k.steel, Vector3(0, 0.02, 0), 0.055, 0.018, Vector3.ZERO, 1, 12)
+
+## Head shapes. The visor sits where the eye mesh below puts its glow.
+func _role_head(b, k) -> void:
+	match role:
+		Role.SNIPER:
+			# Tall, narrow helm with a long jaw, a rangefinder lens and a low crest.
+			b.block(k.shell, Vector3(0, 0.11, -0.01), Vector3(0.15, 0.17, 0.2), Vector3.ZERO, 0.03, 1, Vector2(0.9, 0.95), Vector2(0.72, 0.78))
+			b.block(k.frame, Vector3(0, 0.1, 0.075), Vector3(0.13, 0.075, 0.05), Vector3.ZERO, 0.01)
+			b.block(k.shell, Vector3(0, 0.155, 0.078), Vector3(0.15, 0.03, 0.075), Vector3(0.3, 0, 0), 0.01)
+			b.block(k.shell, Vector3(0, 0.035, 0.055), Vector3(0.1, 0.06, 0.09), Vector3(-0.2, 0, 0), 0.012, 1, Vector2(0.6, 0.8), Vector2.ONE)
+			for x in [-0.02, 0.0, 0.02]:
+				b.block(k.frame, Vector3(x, 0.03, 0.098), Vector3(0.01, 0.03, 0.01))
+			b.tube(k.frame, Vector3(-0.035, 0.1, 0.112), 0.03, 0.02, 0.03, Vector3.ZERO, 2, 16)
+			b.block(k.shell2, Vector3(0, 0.19, -0.03), Vector3(0.024, 0.026, 0.16), Vector3.ZERO, 0.006)
+			b.block(k.frame, Vector3(0, 0.07, -0.095), Vector3(0.09, 0.09, 0.04), Vector3.ZERO, 0.01)
+			for s in [-1.0, 1.0]:
+				b.cyl(k.frame, Vector3(s * 0.078, 0.11, -0.01), 0.026, 0.025, Vector3.ZERO, 0, 12)
+				b.cyl(k.accent, Vector3(s * 0.091, 0.11, -0.01), 0.016, 0.006, Vector3.ZERO, 0, 10)
+		Role.HEAVY:
+			# Low, wide bucket helm with a heavy brow and jaw guard.
+			b.block(k.shell, Vector3(0, 0.085, -0.005), Vector3(0.22, 0.125, 0.21), Vector3.ZERO, 0.03, 1, Vector2.ONE, Vector2(0.86, 0.8))
+			b.block(k.frame, Vector3(0, 0.085, 0.085), Vector3(0.19, 0.05, 0.05), Vector3.ZERO, 0.01)
+			b.block(k.shell, Vector3(0, 0.124, 0.085), Vector3(0.23, 0.035, 0.09), Vector3(0.15, 0, 0), 0.012)
+			b.block(k.shell, Vector3(0, 0.04, 0.075), Vector3(0.2, 0.05, 0.1), Vector3(-0.1, 0, 0), 0.012, 1, Vector2(0.85, 0.8), Vector2.ONE)
+			for s in [-1.0, 1.0]:
+				b.block(k.shell2, Vector3(s * 0.112, 0.07, 0.03), Vector3(0.025, 0.09, 0.12), Vector3(0, s * 0.15, 0), 0.008)
+			b.block(k.mark, Vector3(0, 0.148, 0.0), Vector3(0.05, 0.012, 0.16), Vector3.ZERO, 0.004)
+			b.block(k.frame, Vector3(0, 0.06, -0.1), Vector3(0.14, 0.07, 0.05), Vector3.ZERO, 0.01)
+		Role.LIGHT:
+			# Small, low head with a visor that juts forward like a wedge, and swept fins.
+			b.block(k.shell, Vector3(0, 0.08, -0.01), Vector3(0.16, 0.1, 0.18), Vector3.ZERO, 0.028, 1, Vector2.ONE, Vector2(0.8, 0.72))
+			b.block(k.frame, Vector3(0, 0.075, 0.08), Vector3(0.14, 0.045, 0.07), Vector3.ZERO, 0.01, 2, Vector2.ONE, Vector2(0.85, 0.7))
+			b.block(k.shell, Vector3(0, 0.11, 0.075), Vector3(0.16, 0.022, 0.09), Vector3(0.35, 0, 0), 0.008)
+			b.block(k.shell, Vector3(0, 0.042, 0.06), Vector3(0.11, 0.035, 0.08), Vector3(-0.2, 0, 0), 0.01)
+			for s in [-1.0, 1.0]:
+				b.block(k.shell2, Vector3(s * 0.085, 0.1, -0.06), Vector3(0.012, 0.035, 0.11), Vector3(0.35, 0, 0), 0.004, 2, Vector2.ONE, Vector2(0.9, 0.4))
+				b.cyl(k.frame, Vector3(s * 0.082, 0.08, -0.01), 0.024, 0.02, Vector3.ZERO, 0, 12)
+			b.block(k.mark, Vector3(0, 0.13, -0.02), Vector3(0.022, 0.01, 0.12), Vector3.ZERO, 0.003)
+		Role.BOMBER:
+			# Wide flat dome over goggles and a respirator snout with filter cans.
+			b.block(k.shell, Vector3(0, 0.08, 0.0), Vector3(0.22, 0.13, 0.22), Vector3.ZERO, 0.04, 1, Vector2.ONE, Vector2(0.72, 0.68))
+			b.block(k.frame, Vector3(0, 0.083, 0.085), Vector3(0.17, 0.06, 0.05), Vector3.ZERO, 0.012)
+			for s in [-1.0, 1.0]:
+				b.tube(k.frame, Vector3(s * 0.045, 0.085, 0.112), 0.027, 0.018, 0.02, Vector3.ZERO, 2, 14)
+				b.cyl(k.mark, Vector3(s * 0.1, 0.03, 0.06), 0.022, 0.045, Vector3.ZERO, 0, 10)
+			b.cyl(k.frame, Vector3(0, 0.03, 0.1), 0.042, 0.06, Vector3.ZERO, 2, 14, 0.032)
+			b.cyl(k.steel, Vector3(0, 0.03, 0.132), 0.03, 0.01, Vector3.ZERO, 2, 12)
+			b.block(k.frame, Vector3(0, 0.06, -0.1), Vector3(0.14, 0.07, 0.05), Vector3.ZERO, 0.01)
+
+## The glowing visor of each head, recoloured through material_override like the stock one.
+func _role_eye(b) -> void:
+	var e := _mat("white")
+	match role:
+		Role.SNIPER:
+			b.block(e, Vector3(0.012, 0.1, 0.102), Vector3(0.085, 0.014, 0.008), Vector3.ZERO, 0.003)
+			b.cyl(e, Vector3(-0.035, 0.1, 0.123), 0.019, 0.01, Vector3.ZERO, 2, 16)
+		Role.HEAVY:
+			b.block(e, Vector3(0, 0.085, 0.112), Vector3(0.16, 0.016, 0.008), Vector3.ZERO, 0.003)
+			b.cyl(e, Vector3(-0.05, 0.085, 0.113), 0.014, 0.01, Vector3.ZERO, 2, 12)
+		Role.LIGHT:
+			b.block(e, Vector3(0, 0.075, 0.117), Vector3(0.11, 0.014, 0.006), Vector3.ZERO, 0.002)
+			b.cyl(e, Vector3(-0.038, 0.075, 0.118), 0.013, 0.008, Vector3.ZERO, 2, 12)
+		Role.BOMBER:
+			for s in [-1.0, 1.0]:
+				b.cyl(e, Vector3(s * 0.045, 0.085, 0.117), 0.017, 0.008, Vector3.ZERO, 2, 14)
+
+## Limbs keep the stock bone lengths and joints; the shells around them change.
+func _role_upper(b, k) -> void:
+	var ball: float = {Role.SNIPER: 0.042, Role.HEAVY: 0.062, Role.LIGHT: 0.036, Role.BOMBER: 0.055}[role]
+	var wide: float = {Role.SNIPER: 0.065, Role.HEAVY: 0.115, Role.LIGHT: 0.06, Role.BOMBER: 0.1}[role]
+	var elbow: float = {Role.SNIPER: 0.026, Role.HEAVY: 0.046, Role.LIGHT: 0.026, Role.BOMBER: 0.04}[role]
+	b.sphere(k.frame, Vector3.ZERO, Vector3.ONE * ball)
+	b.block(k.frame, Vector3(0, -0.15, 0), Vector3(0.042, 0.26, 0.042), Vector3.ZERO, 0.008)
+	if role == Role.LIGHT:
+		b.block(k.shell, Vector3(0, -0.09, 0), Vector3(wide, 0.09, wide), Vector3.ZERO, 0.01, 1, Vector2(0.8, 0.8), Vector2.ONE)
+	else:
+		b.block(k.shell, Vector3(0, -0.12, 0), Vector3(wide, 0.17, wide), Vector3.ZERO, 0.014, 1, Vector2(0.82, 0.82), Vector2.ONE)
+		b.block(k.accent, Vector3(0, -0.06, 0), Vector3(wide + 0.007, 0.02, wide + 0.007), Vector3.ZERO, 0.005)
+	b.cyl(k.frame, Vector3(0, -0.29, 0), elbow, elbow * 2.3, Vector3.ZERO, 0, 12)
+	b.rod(k.steel, Vector3(0, -0.06, -wide * 0.5 - 0.008), Vector3(0, -0.26, -wide * 0.5), 0.007)
+	if role == Role.HEAVY:
+		b.block(k.shell2, Vector3(0, -0.27, 0.05), Vector3(0.1, 0.08, 0.03), Vector3(-0.3, 0, 0), 0.008)
+
+func _role_fore(b, k) -> void:
+	b.block(k.frame, Vector3(0, -0.14, 0), Vector3(0.042, 0.25, 0.042), Vector3.ZERO, 0.008)
+	match role:
+		Role.SNIPER:
+			b.block(k.shell, Vector3(0, -0.12, 0.004), Vector3(0.062, 0.18, 0.06), Vector3.ZERO, 0.012, 1, Vector2(0.75, 0.8), Vector2.ONE)
+			b.block(k.accent, Vector3(0, -0.17, 0.004), Vector3(0.058, 0.014, 0.058), Vector3.ZERO, 0.004)
+			b.cyl(k.frame, Vector3(0, -0.272, 0), 0.022, 0.035)
+		Role.HEAVY:
+			# Gauntlet flaring toward the wrist.
+			b.block(k.shell, Vector3(0, -0.15, 0.004), Vector3(0.135, 0.2, 0.13), Vector3.ZERO, 0.02, 1, Vector2.ONE, Vector2(0.72, 0.74))
+			b.block(k.shell2, Vector3(0, -0.02, 0.04), Vector3(0.07, 0.06, 0.05), Vector3.ZERO, 0.01)
+			b.block(k.shell2, Vector3(0, -0.14, 0.068), Vector3(0.06, 0.15, 0.03), Vector3.ZERO, 0.008)
+			b.block(k.mark, Vector3(0, -0.215, 0.004), Vector3(0.142, 0.02, 0.137), Vector3.ZERO, 0.006)
+			b.cyl(k.frame, Vector3(0, -0.262, 0), 0.05, 0.03)
+		Role.LIGHT:
+			b.block(k.shell, Vector3(0, -0.1, 0.004), Vector3(0.056, 0.12, 0.054), Vector3.ZERO, 0.01, 1, Vector2(0.8, 0.8), Vector2.ONE)
+			b.cyl(k.frame, Vector3(0, -0.272, 0), 0.02, 0.035)
+		Role.BOMBER:
+			b.block(k.shell, Vector3(0, -0.125, 0.004), Vector3(0.095, 0.18, 0.09), Vector3.ZERO, 0.014, 1, Vector2(0.9, 0.9), Vector2(0.8, 0.8))
+			b.block(k.accent, Vector3(0, -0.18, 0.004), Vector3(0.092, 0.018, 0.088), Vector3.ZERO, 0.005)
+			b.cyl(k.frame, Vector3(0, -0.268, 0), 0.034, 0.04)
+	b.cable(k.rubber, PackedVector3Array([Vector3(0.03, -0.03, -0.02), Vector3(0.04, -0.14, -0.03), Vector3(0.026, -0.25, -0.02)]), 0.006)
+
+func _role_thigh(b, k) -> void:
+	match role:
+		Role.SNIPER:
+			b.cyl(k.frame, Vector3.ZERO, 0.04, 0.08, Vector3.ZERO, 0, 12)
+			b.block(k.frame, Vector3(0, -0.22, 0), Vector3(0.05, 0.4, 0.05), Vector3.ZERO, 0.01)
+			b.block(k.shell, Vector3(0, -0.2, 0.01), Vector3(0.09, 0.32, 0.085), Vector3.ZERO, 0.015, 1, Vector2(0.72, 0.8), Vector2.ONE)
+			b.block(k.shell2, Vector3(0, -0.05, 0.01), Vector3(0.098, 0.03, 0.092), Vector3.ZERO, 0.008)
+			b.block(k.mark, Vector3(0, -0.22, 0.052), Vector3(0.026, 0.15, 0.01), Vector3.ZERO, 0.003)
+			b.cyl(k.steel, Vector3(0, -0.25, -0.05), 0.009, 0.26)
+			b.cyl(k.frame, Vector3(0, -0.44, 0), 0.038, 0.09, Vector3.ZERO, 0, 12)
+			b.cyl(k.steel, Vector3(0, -0.44, 0), 0.017, 0.104, Vector3.ZERO, 0, 8)
+		Role.HEAVY:
+			b.cyl(k.frame, Vector3.ZERO, 0.056, 0.11, Vector3.ZERO, 0, 12)
+			b.block(k.frame, Vector3(0, -0.22, 0), Vector3(0.065, 0.4, 0.065), Vector3.ZERO, 0.01)
+			b.block(k.shell, Vector3(0, -0.18, 0.014), Vector3(0.16, 0.3, 0.15), Vector3.ZERO, 0.022, 1, Vector2(0.8, 0.82), Vector2.ONE)
+			b.block(k.shell2, Vector3(0, -0.045, 0.014), Vector3(0.17, 0.05, 0.16), Vector3.ZERO, 0.012)
+			b.block(k.shell2, Vector3(0, -0.2, 0.09), Vector3(0.11, 0.16, 0.03), Vector3(-0.05, 0, 0), 0.008)
+			b.block(k.mark, Vector3(0, -0.2, 0.107), Vector3(0.05, 0.1, 0.012), Vector3(-0.05, 0, 0), 0.004)
+			b.cyl(k.frame, Vector3(0, -0.14, -0.08), 0.024, 0.15)
+			b.cyl(k.frame, Vector3(0, -0.44, 0), 0.054, 0.13, Vector3.ZERO, 0, 12)
+			b.cyl(k.steel, Vector3(0, -0.44, 0), 0.024, 0.145, Vector3.ZERO, 0, 8)
+		Role.LIGHT:
+			# A bare strut with a plate on the front only.
+			b.cyl(k.frame, Vector3.ZERO, 0.032, 0.07, Vector3.ZERO, 0, 10)
+			b.block(k.frame, Vector3(0, -0.22, 0), Vector3(0.044, 0.4, 0.044), Vector3.ZERO, 0.008)
+			b.block(k.shell, Vector3(0, -0.17, 0.035), Vector3(0.075, 0.22, 0.035), Vector3.ZERO, 0.01, 1, Vector2(0.7, 1), Vector2.ONE)
+			b.block(k.mark, Vector3(0, -0.15, 0.054), Vector3(0.022, 0.08, 0.008), Vector3.ZERO, 0.003)
+			b.cyl(k.steel, Vector3(0, -0.25, -0.035), 0.008, 0.26)
+			b.cyl(k.frame, Vector3(0, -0.44, 0), 0.03, 0.075, Vector3.ZERO, 0, 10)
+		Role.BOMBER:
+			# Bulk high on the leg.
+			b.cyl(k.frame, Vector3.ZERO, 0.055, 0.1, Vector3.ZERO, 0, 12)
+			b.block(k.frame, Vector3(0, -0.22, 0), Vector3(0.065, 0.4, 0.065), Vector3.ZERO, 0.01)
+			b.block(k.shell, Vector3(0, -0.15, 0.015), Vector3(0.15, 0.25, 0.15), Vector3.ZERO, 0.024, 1, Vector2(0.78, 0.8), Vector2.ONE)
+			b.block(k.shell2, Vector3(0, -0.04, 0.015), Vector3(0.158, 0.04, 0.158), Vector3.ZERO, 0.01)
+			b.block(k.mark, Vector3(0, -0.17, 0.088), Vector3(0.06, 0.06, 0.012), Vector3.ZERO, 0.004)
+			b.cyl(k.steel, Vector3(0, -0.3, -0.06), 0.012, 0.2)
+			b.cyl(k.frame, Vector3(0, -0.44, 0), 0.05, 0.12, Vector3.ZERO, 0, 12)
+
+func _role_shin(b, k) -> void:
+	match role:
+		Role.SNIPER:
+			b.block(k.shell, Vector3(0, -0.01, 0.048), Vector3(0.07, 0.1, 0.035), Vector3(-0.2, 0, 0), 0.01)
+			b.block(k.frame, Vector3(0, -0.22, 0), Vector3(0.045, 0.4, 0.045), Vector3.ZERO, 0.008)
+			b.block(k.shell, Vector3(0, -0.21, 0.022), Vector3(0.072, 0.32, 0.06), Vector3.ZERO, 0.012, 1, Vector2(0.7, 0.75), Vector2.ONE)
+			# Calf fin: a stalker's long back line.
+			b.block(k.shell2, Vector3(0, -0.15, -0.055), Vector3(0.024, 0.22, 0.07), Vector3.ZERO, 0.006, 1, Vector2(1, 0.4), Vector2.ONE)
+			b.cyl(k.steel, Vector3(0, -0.25, -0.03), 0.008, 0.16)
+			b.cyl(k.frame, Vector3(0, -0.44, 0), 0.03, 0.085, Vector3.ZERO, 0, 10)
+		Role.HEAVY:
+			b.block(k.shell, Vector3(0, 0.0, 0.065), Vector3(0.14, 0.13, 0.06), Vector3(-0.2, 0, 0), 0.016)
+			b.block(k.accent, Vector3(0, 0.005, 0.098), Vector3(0.06, 0.05, 0.012), Vector3(-0.2, 0, 0), 0.004)
+			b.block(k.frame, Vector3(0, -0.22, 0), Vector3(0.06, 0.4, 0.06), Vector3.ZERO, 0.01)
+			b.block(k.shell, Vector3(0, -0.21, 0.022), Vector3(0.15, 0.3, 0.12), Vector3.ZERO, 0.02, 1, Vector2(0.82, 0.8), Vector2.ONE)
+			b.block(k.shell2, Vector3(0, -0.2, -0.045), Vector3(0.11, 0.24, 0.06), Vector3.ZERO, 0.012)
+			b.block(k.shell2, Vector3(0, -0.39, 0.01), Vector3(0.15, 0.05, 0.13), Vector3.ZERO, 0.01)
+			b.cyl(k.frame, Vector3(0, -0.44, 0), 0.046, 0.12, Vector3.ZERO, 0, 12)
+		Role.LIGHT:
+			b.block(k.shell, Vector3(0, 0.0, 0.042), Vector3(0.055, 0.055, 0.03), Vector3(-0.2, 0, 0), 0.008)
+			b.block(k.frame, Vector3(0, -0.22, 0), Vector3(0.04, 0.4, 0.04), Vector3.ZERO, 0.008)
+			b.block(k.shell, Vector3(0, -0.2, 0.03), Vector3(0.055, 0.26, 0.03), Vector3.ZERO, 0.008, 1, Vector2(0.55, 0.8), Vector2.ONE)
+			b.cyl(k.steel, Vector3(0, -0.25, -0.03), 0.007, 0.16)
+			b.cyl(k.frame, Vector3(0, -0.44, 0), 0.026, 0.07, Vector3.ZERO, 0, 10)
+		Role.BOMBER:
+			b.block(k.shell, Vector3(0, -0.005, 0.065), Vector3(0.13, 0.12, 0.07), Vector3(-0.2, 0, 0), 0.016)
+			b.block(k.frame, Vector3(0, -0.22, 0), Vector3(0.06, 0.4, 0.06), Vector3.ZERO, 0.01)
+			# Stout greave, widest at the ankle.
+			b.block(k.shell, Vector3(0, -0.28, 0.018), Vector3(0.13, 0.24, 0.11), Vector3.ZERO, 0.02, 1, Vector2.ONE, Vector2(0.78, 0.8))
+			b.block(k.shell2, Vector3(0, -0.22, -0.045), Vector3(0.1, 0.2, 0.055), Vector3.ZERO, 0.01)
+			b.cyl(k.frame, Vector3(0, -0.44, 0), 0.045, 0.11, Vector3.ZERO, 0, 12)
+
+## Every foot keeps its sole 0.091 below the ankle, so all four stand on the ground the same way.
+func _role_foot(b, k) -> void:
+	match role:
+		Role.SNIPER:
+			b.block(k.frame, Vector3(0, -0.035, 0), Vector3(0.06, 0.055, 0.06), Vector3.ZERO, 0.01)
+			b.block(k.shell, Vector3(0, -0.062, 0.055), Vector3(0.09, 0.045, 0.21), Vector3.ZERO, 0.012, 2, Vector2.ONE, Vector2(0.8, 0.6), Vector2(0, -0.01))
+			b.block(k.shell2, Vector3(0, -0.072, 0.17), Vector3(0.085, 0.028, 0.07), Vector3.ZERO, 0.008)
+			b.block(k.frame, Vector3(0, -0.066, -0.075), Vector3(0.075, 0.04, 0.06), Vector3.ZERO, 0.01)
+			b.block(k.rubber, Vector3(0, -0.083, 0.045), Vector3(0.1, 0.016, 0.3), Vector3.ZERO, 0.005)
+		Role.HEAVY:
+			b.block(k.frame, Vector3(0, -0.035, 0), Vector3(0.09, 0.07, 0.09), Vector3.ZERO, 0.012)
+			b.block(k.shell, Vector3(0, -0.056, 0.05), Vector3(0.17, 0.06, 0.24), Vector3.ZERO, 0.016, 2, Vector2.ONE, Vector2(0.9, 0.65))
+			b.block(k.shell2, Vector3(0, -0.07, 0.17), Vector3(0.16, 0.04, 0.08), Vector3.ZERO, 0.01)
+			b.block(k.frame, Vector3(0, -0.064, -0.085), Vector3(0.13, 0.05, 0.07), Vector3.ZERO, 0.01)
+			b.block(k.shell, Vector3(0, -0.01, 0.06), Vector3(0.13, 0.06, 0.03), Vector3(-0.4, 0, 0), 0.008)
+			b.block(k.rubber, Vector3(0, -0.082, 0.045), Vector3(0.18, 0.018, 0.34), Vector3.ZERO, 0.006)
+		Role.LIGHT:
+			b.block(k.frame, Vector3(0, -0.035, 0), Vector3(0.05, 0.05, 0.05), Vector3.ZERO, 0.008)
+			b.block(k.shell, Vector3(0, -0.064, 0.05), Vector3(0.085, 0.04, 0.17), Vector3.ZERO, 0.01, 2, Vector2.ONE, Vector2(0.6, 0.5))
+			b.block(k.frame, Vector3(0, -0.07, -0.06), Vector3(0.06, 0.03, 0.05), Vector3.ZERO, 0.008)
+			b.block(k.rubber, Vector3(0, -0.084, 0.04), Vector3(0.09, 0.014, 0.25), Vector3.ZERO, 0.004)
+		Role.BOMBER:
+			b.block(k.frame, Vector3(0, -0.035, 0), Vector3(0.09, 0.065, 0.09), Vector3.ZERO, 0.012)
+			b.block(k.shell, Vector3(0, -0.058, 0.04), Vector3(0.16, 0.06, 0.2), Vector3.ZERO, 0.016, 2, Vector2.ONE, Vector2(0.95, 0.7))
+			b.block(k.shell2, Vector3(0, -0.07, 0.135), Vector3(0.155, 0.042, 0.06), Vector3.ZERO, 0.01)
+			b.block(k.frame, Vector3(0, -0.064, -0.08), Vector3(0.13, 0.05, 0.07), Vector3.ZERO, 0.01)
+			b.block(k.rubber, Vector3(0, -0.082, 0.035), Vector3(0.17, 0.018, 0.28), Vector3.ZERO, 0.006)
+
+## Bounds of the drawn body in the droid's own space (facing +Z), for tests and the lineup capture.
+func silhouette_bounds(with_gun := false) -> AABB:
+	var to_body := _body.global_transform.affine_inverse()
+	var out := AABB()
+	var first := true
+	for mi: MeshInstance3D in _body.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null or (not with_gun and (mi == _gun or _gun.is_ancestor_of(mi))):
+			continue
+		var box: AABB = (to_body * mi.global_transform) * mi.mesh.get_aabb()
+		out = box if first else out.merge(box)
+		first = false
+	return out
 
 # --- behaviour ---------------------------------------------------------------
 
@@ -686,15 +1153,17 @@ func _think_role() -> bool:
 					break
 		return true
 	if role == Role.BOMBER and not sees and age > 1.1:
-		# Stay at the throwing post or move to its nearby alternate if the arc is blocked.
+		# Stay at the throwing post. Only if the arc from here is blocked (not merely waiting out
+		# the grenade cooldown) step to the nearest spot near the post that has a clear one.
 		if squad.flush(self):
 			path.clear()
 			return true
-		if Fx.clock >= _route_at and path_i >= path.size() and patrol.size() > 1:
+		if Fx.clock >= _route_at and path_i >= path.size():
 			_route_at = Fx.clock + 2.5
-			var alternate: Vector3 = global_position.lerp(patrol[1], 0.5)
-			if alternate.distance_to(post) <= 7.0 and nav.walkable(alternate):
-				go(alternate)
+			if not squad.can_lob(self):
+				var spot: Vector3 = squad.throw_spot(self)
+				if spot != Vector3.INF:
+					go(spot)
 		return true
 	if role == Role.HEAVY and state != S.COVER:
 		set_state(S.COVER)

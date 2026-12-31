@@ -58,6 +58,7 @@ func bots(game) -> void:
 	var class_id: int = first.role
 	var pair_id: int = first.pair_id
 	check(class_id == first.Role.SNIPER and game.droids[1].role == first.Role.LIGHT and game.droids[1].pair_id == pair_id, "the rooftop pair is the same on both copies")
+	check(game.droids.all(func(d): return wears_role(d)), "every droid shows its role's body on this copy")
 	if role == "host":
 		await wait(func(): return false, 3.0)
 		check(game.droids.any(func(d): return d.state != d.S.PATROL), "droids come looking for us")
@@ -66,6 +67,7 @@ func bots(game) -> void:
 		check(await wait(func(): return game.droids[0] != first and game.droids[0].health > 0.0, 12.0), "and it comes back")
 		check(game.squad.droids[0] == game.droids[0], "the squad knows the new one")
 		check(game.droids[0].role == class_id and game.droids[0].pair_id == pair_id, "host respawn preserves role and pair")
+		check(wears_role(game.droids[0]), "and the sniper body")
 		var me = game.player
 		me.take_damage(999.0)
 		check(await wait(func(): return net.score[1] >= 1), "our death scores for the droids (%s)" % [net.score])
@@ -76,7 +78,19 @@ func bots(game) -> void:
 		check(await wait(func(): return game.droids[0].health > 0.0, 12.0), "and returns here too")
 		check(net.score[0] >= 1, "score arrived (%s)" % [net.score])
 		check(game.droids[0].role == class_id and game.droids[0].pair_id == pair_id, "joiner respawn preserves role and pair")
+		check(wears_role(game.droids[0]), "and the sniper body")
 		await wait(func(): return false, 6.0)
+
+## Host droid or joining player's copy, the body comes from the role alone.
+func wears_role(d) -> bool:
+	var Droid = load("res://scripts/droid.gd")
+	var MK = load("res://scripts/meshkit.gd")
+	for pair in [["chest", d._chest], ["head", d._head], ["thigh", d._legs[0]], ["fore", d._fore[0]], ["eye", d._eye]]:
+		var i: int = d._meshes.find(pair[1])
+		var mesh = d._full[i] if i >= 0 else pair[1].mesh
+		if mesh == null or mesh != MK.cached(Droid.body_key(pair[0], d.role)):
+			return false
+	return d.role == Droid.Role.STANDARD or d._full[d._meshes.find(d._chest)] != MK.cached("droid/chest")
 
 func _init() -> void:
 	_run()

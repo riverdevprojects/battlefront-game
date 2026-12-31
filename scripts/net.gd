@@ -612,7 +612,8 @@ func grenade(pos: Vector3, vel: Vector3, fuse := 1.8) -> void:
 @rpc("any_peer", "reliable")
 func _grenade(pos: Vector3, vel: Vector3, fuse: float) -> void:
 	if is_instance_valid(game):
-		game.show_grenade(pos, vel, clampf(fuse, 1.0, 2.5) if is_finite(fuse) else 1.8)
+		# Bomber lobs go off just after landing: shortest is 0.65 s of flight plus 0.2 s.
+		game.show_grenade(pos, vel, clampf(fuse, 0.8, 2.5) if is_finite(fuse) else 1.8)
 
 func charge_blew(pos: Vector3) -> void:
 	if in_match:

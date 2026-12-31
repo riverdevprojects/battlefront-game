@@ -130,6 +130,13 @@ func may_fire(d) -> bool:
 	_firing[d] = Fx.clock + 1.0
 	return true
 
+const LOB_MIN := 4.5
+const LOB_MAX := 17.0
+const LEASH := 7.0   # how far a bomber strays from its post to find a throw
+# A lob lands at 9 to 12 m/s and would roll and hop several metres before a long fuse ran out.
+# Going off just after landing keeps the blast on the sighting.
+const AFTER_LANDING := 0.2
+
 ## A bomber uses its pair's last confirmed location, not the hidden player's live position.
 func flush(d) -> bool:
 	if not specialists or d.role != Droid.Role.BOMBER or Fx.clock < _next_grenade:
@@ -139,11 +146,26 @@ func flush(d) -> bool:
 		return false
 	var from: Vector3 = d.head() + d.facing * 0.16
 	var to: Vector3 = d.contact_pos + Vector3.UP * 0.26
-	var reach := from.distance_to(to)
-	if reach < 4.5 or reach > 17.0:
+	var arc := lob(d.get_world_3d().direct_space_state, from, to)
+	if arc.is_empty():
 		return false
-	var space: PhysicsDirectSpaceState3D = d.get_world_3d().direct_space_state
-	# Try a low in-game arc before a high one. Obstructions along either half cancel the throw.
+	_next_grenade = Fx.clock + 4.8
+	var g := Grenade.new()
+	g.fuse = arc[1] + AFTER_LANDING
+	g.hostile = true
+	d.get_parent().add_child(g)
+	g.global_position = from
+	g.linear_velocity = arc[0]
+	Net.grenade(from, arc[0], g.fuse)
+	Fx.play("chirp", from, 2.0)
+	return true
+
+## [launch velocity, flight time] of a lob from `from` that lands on `to`: a low in-game arc
+## before a high one. Empty when out of throwing range or something solid is in the way of both.
+func lob(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> Array:
+	var reach := from.distance_to(to)
+	if reach < LOB_MIN or reach > LOB_MAX:
+		return []
 	var gravity := Vector3.DOWN * float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 	for air in [clampf(reach / 12.0, 0.65, 1.35), clampf(reach / 9.0, 0.95, 1.7)]:
 		var travel: Vector3 = (to - from) / air - gravity * (0.5 * air)
@@ -156,16 +178,41 @@ func flush(d) -> bool:
 				blocked = true
 				break
 			prev = next
-		if blocked:
+		if not blocked:
+			return [travel, air]
+	return []
+
+## Where a lob from a droid standing at p would leave its hand, aimed at `to`.
+static func hand_at(p: Vector3, to: Vector3) -> Vector3:
+	var flat := Vector3(to.x - p.x, 0, to.z - p.z)
+	return p + Vector3.UP * 1.68 + (flat.normalized() * 0.16 if flat.length_squared() > 0.0001 else Vector3.ZERO)
+
+## Whether the bomber has an arc to its pair's sighting from where it stands, cooldown aside.
+func can_lob(d) -> bool:
+	var to: Vector3 = d.contact_pos + Vector3.UP * 0.26
+	return not lob(d.get_world_3d().direct_space_state, hand_at(d.global_position, to), to).is_empty()
+
+## The nearest spot on the bomber's own floor, within LEASH of its post and reachable, that has a
+## clear lob to its pair's sighting. Fixed candidates, no randomness. Vector3.INF if there is none.
+func throw_spot(d) -> Vector3:
+	var space: PhysicsDirectSpaceState3D = d.get_world_3d().direct_space_state
+	var to: Vector3 = d.contact_pos + Vector3.UP * 0.26
+	var here: Vector3 = d.global_position
+	var post: Vector3 = d.post
+	var spots: Array = []
+	for p in d.patrol:
+		spots.append(p)
+	for ring in [2.0, 4.0, 6.0]:
+		for i in 8:
+			spots.append(post + Vector3(ring, 0, 0).rotated(Vector3.UP, i * TAU / 8.0))
+	spots.sort_custom(func(a, b): return a.distance_squared_to(here) < b.distance_squared_to(here))
+	for p: Vector3 in spots:
+		if p.distance_to(here) < 0.75 or p.distance_to(post) > LEASH or absf(p.y - post.y) > 0.35 or not nav.walkable(p):
 			continue
-		_next_grenade = Fx.clock + 4.8
-		var g := Grenade.new()
-		g.fuse = air + 0.55
-		g.hostile = true
-		d.get_parent().add_child(g)
-		g.global_position = from
-		g.linear_velocity = travel
-		Net.grenade(from, travel, g.fuse)
-		Fx.play("chirp", from, 2.0)
-		return true
-	return false
+		if lob(space, hand_at(p, to), to).is_empty():
+			continue
+		var route: PackedVector3Array = nav.path(here, p)
+		if route.is_empty() or route[route.size() - 1].distance_to(p) > 0.6 or not Array(route).all(func(q): return absf(q.y - post.y) < 0.35):
+			continue
+		return p
+	return Vector3.INF
