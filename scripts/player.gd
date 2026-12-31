@@ -425,6 +425,8 @@ func take_damage(amount: float) -> void:
 		died.emit()
 
 func collect(kind: String) -> bool:
+	if not alive:
+		return false   # a body lying on a kit leaves it for the living
 	match kind:
 		"stim":
 			if health >= 100.0:

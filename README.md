@@ -56,6 +56,7 @@ skyscraper, drainage swimming), ships, mounts, loot and orbital strikes.
     godot --headless --path . --import
     godot --headless --path . --fixed-fps 60 -s tests/smoke.gd
     godot --headless --path . --fixed-fps 60 -s tests/droid_roles.gd
+    godot --headless --path . --fixed-fps 60 -s tests/bug_hunt.gd
     godot --path . -s tests/shots.gd -- /tmp/shots
     godot --path . -s tests/role_lineup.gd -- /tmp/lineup.png   # specialist line-up: also -side, -back, -silhouette, -bare
 

@@ -414,6 +414,9 @@ func _died(killer: int) -> void:
 		if not _round_over:
 			_later(4.0, func(): _respawn_one(victim))
 	elif mode == "tdm":
+		if _round_over:
+			_share()   # already won: kills before the restart no longer count
+			return
 		if by_enemy:
 			score[team_of(killer)] += 1
 		_share()
@@ -581,6 +584,9 @@ func _on_left(id: int) -> void:
 	say("%s left" % players[id].name)
 	players.erase(id)
 	_gone.rpc(id)
+	# _gone only reaches the others: take the body out of the host's own world too.
+	if is_instance_valid(game):
+		game.drop_avatar(id, false)
 	_share()
 	_check_round()
 

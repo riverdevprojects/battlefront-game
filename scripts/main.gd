@@ -304,6 +304,11 @@ func drop_avatar(id: int, fall := true) -> void:
 	avatars.erase(id)
 	squad.targets.erase(a)
 	a.remove_from_group("mates")
+	# Droids still after this player go back to ours until they pick a new target, so none
+	# holds on to a body that is about to be freed.
+	for d in droids:
+		if d.player == a:
+			d.player = player
 	if fall:
 		a.fall()
 		get_tree().create_timer(6.0).timeout.connect(a.queue_free)
@@ -443,7 +448,8 @@ func _keep_inside() -> void:
 		player.rotation = Vector3.ZERO
 
 func _on_destroyed(_d) -> void:
-	if droids_left() == 0 and result == "" and not (online and Net.mode == "bots"):
+	# Online the host ends the round for everyone (Net._check_droids); Enter cannot restart it.
+	if droids_left() == 0 and result == "" and not online:
 		result = "BUILDING CLEAR"
 
 func droids_left() -> int:

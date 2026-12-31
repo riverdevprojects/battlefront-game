@@ -153,6 +153,8 @@ func flush(d) -> bool:
 	var g := Grenade.new()
 	g.fuse = arc[1] + AFTER_LANDING
 	g.hostile = true
+	# The level root keeps running under the briefing and pause menu; the lob must not.
+	g.process_mode = Node.PROCESS_MODE_PAUSABLE
 	d.get_parent().add_child(g)
 	g.global_position = from
 	g.linear_velocity = arc[0]
