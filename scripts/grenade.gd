@@ -59,6 +59,9 @@ static func explode(parent: Node, pos: Vector3, radius: float, damage: float, br
 			v[0].take_damage(v[1] * 0.6)
 		else:
 			v[0].take_hit(v[1], v[0].global_position + Vector3.UP, v[2])
+			if not from_droid and "health" in v[0] and v[0].health <= 0.0:
+				for p in tree.get_nodes_in_group("player"):
+					p.confirm_kill()
 	Fx.flash(pos, Color(1.0, 0.6, 0.25), 8.0, 10.0, 0.45)
 	Fx.burst(pos, Color(1.0, 0.55, 0.15), 40, 9.0, 0.07, 0.35)
 	Fx.burst(pos, Color(0.55, 0.5, 0.45), 70, 6.0, 0.11, 1.1)

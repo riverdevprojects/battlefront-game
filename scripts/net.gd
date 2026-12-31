@@ -398,6 +398,8 @@ func _died(killer: int) -> void:
 	var by_enemy := players.has(killer) and team_of(killer) != team_of(victim)
 	if by_enemy:
 		players[killer].kills += 1
+		if killer == my_id() and is_instance_valid(game):
+			game.player.confirm_kill()
 		say("%s took out %s" % [players[killer].name, players[victim].name])
 	else:
 		say("%s went down" % players[victim].name)

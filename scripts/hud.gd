@@ -31,6 +31,11 @@ func _draw() -> void:
 	if player.hit_marker > 0.0:
 		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 			draw_line(c + d * 6.0, c + d * 13.0, Color(1.0, 0.35, 0.25), 3.0)
+	if player.kill_marker > 0.0:
+		var fade := minf(1.0, player.kill_marker * 3.0)
+		var out := 20.0 + maxf(0.0, player.kill_marker - 0.45) * 50.0  # lands with a small snap
+		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			draw_line(c + d * 9.0, c + d * out, Color(1.0, 0.63, 0.15, fade), 4.0)
 	if player.hurt > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.05, 0.02, player.hurt * 0.5))
 	# A red wedge on the side the fire is coming from.

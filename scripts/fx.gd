@@ -21,6 +21,7 @@ func _ready() -> void:
 	_sounds["click"] = _synth(0.05, func(t, n): return n * exp(-t * 120.0))
 	_sounds["thunk"] = _synth(0.12, func(t, n): return sin(TAU * 140.0 * t) * exp(-t * 35.0) + n * exp(-t * 80.0) * 0.4)
 	_sounds["chirp"] = _synth(0.25, func(t, _n): return sin(TAU * (500.0 + 500.0 * sin(t * 50.0)) * t) * exp(-t * 8.0) * 0.6)
+	_sounds["confirm"] = _synth(0.16, func(t, _n): return sin(TAU * (1250.0 if t < 0.07 else 1850.0) * t) * exp(-fmod(t, 0.07) * 45.0) * 0.6)
 	_sounds["pickup"] = _synth(0.3, func(t, _n): return sin(TAU * (600.0 + 900.0 * t) * t) * exp(-t * 7.0))
 
 func _synth(length: float, f: Callable) -> AudioStreamWAV:

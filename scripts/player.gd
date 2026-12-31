@@ -33,6 +33,7 @@ var blocked := false
 var alive := true
 var hurt := 0.0
 var hit_marker := 0.0
+var kill_marker := 0.0
 const THREAT_TIME := 1.4
 var threats: Array = []  # [world position, seconds left] of whatever hit us lately
 var wait_for_release := false
@@ -150,6 +151,7 @@ func _physics_process(delta: float) -> void:
 	hurt = maxf(0.0, hurt - delta)
 	notice_time = maxf(0.0, notice_time - delta)
 	hit_marker = maxf(0.0, hit_marker - delta)
+	kill_marker = maxf(0.0, kill_marker - delta)
 	for t in threats:
 		t[1] -= delta
 	threats = threats.filter(func(t): return t[1] > 0.0)
@@ -292,6 +294,8 @@ func _trace(from: Vector3, dir: Vector3, damage: float, pierce: int) -> void:
 		if c.is_in_group("droids"):
 			c.take_hit(damage, hit.position, dir)
 			hit_marker = 0.15
+			if "health" in c and c.health <= 0.0:
+				confirm_kill()
 			break
 		if c.is_in_group("walls") and c.kind == "drywall":
 			c.damage(hit.position + dir * 0.08, 0.13)
@@ -385,6 +389,11 @@ func respawn(at: Vector3, yaw: float) -> void:
 		ammo[i] = WEAPONS[i].mag
 		reserve[i] = WEAPONS[i].reserve
 	view.show_weapon(weapon)
+
+## Something we shot or blew up is down: say so without making the player look for it.
+func confirm_kill() -> void:
+	kill_marker = 0.6
+	Fx.play("confirm", null, -6.0)
 
 ## Remember where a hit came from, so the screen can point that way.
 func hit_from(pos: Vector3) -> void:
