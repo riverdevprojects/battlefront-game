@@ -1999,7 +1999,7 @@ func _tapestry(center: Vector3, axis: Vector3, width: float) -> void:
 # Wall.gd still owns the cells, damage, collision and grid updates. Its mesh is
 # regenerated after each cut; reapply our worn masonry instead of the sci-fi finish.
 func _partition(a: Vector2,b: Vector2,level_y: float,inside := false) -> void:
-	_wall(a,b,"drywall" if inside else "brick","bar",[],3.0 if inside else 2.8)
+	_wall(a,b,"drywall" if inside else "brick","bar",[],STOREY if inside else 2.8)
 	var wall: Wall = walls.back()
 	wall.position.y = level_y
 	var mat := _mat("screen" if inside else "brick")
