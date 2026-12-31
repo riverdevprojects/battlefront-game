@@ -2,13 +2,19 @@ extends RefCounted
 ## One look for every screen outside the fight: type, colour, spacing and control states.
 
 # Loaded when first needed, not preloaded: an autoload reaches this script before a fresh
-# copy has imported the fonts.
+# copy has imported the fonts. Held on to, or text drawn by hand loses its glyphs.
+static var _fonts := {}
 static var BODY: Font:
-	get: return load("res://assets/fonts/Barlow-Medium.ttf")
+	get: return _font("Barlow-Medium")
 static var DISPLAY: Font:
-	get: return load("res://assets/fonts/BarlowCondensed-Bold.ttf")
+	get: return _font("BarlowCondensed-Bold")
 static var LABEL: Font:
-	get: return load("res://assets/fonts/BarlowCondensed-SemiBold.ttf")
+	get: return _font("BarlowCondensed-SemiBold")
+
+static func _font(file: String) -> Font:
+	if not _fonts.has(file):
+		_fonts[file] = load("res://assets/fonts/%s.ttf" % file)
+	return _fonts[file]
 
 const GROUND := Color("080c11")
 const SURFACE := Color("131b25")

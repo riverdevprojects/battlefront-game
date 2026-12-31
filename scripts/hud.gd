@@ -1,5 +1,12 @@
 extends Control
 
+const UI := preload("res://scripts/ui.gd")
+const MISSIONS := {"temple": ["FLOODED TEMPLE", "Clear out the droids."], "ramen": ["NIGHT SHIFT", "Clear the ramen bar."],
+	"tehran": ["TEHRAN ROOFTOPS", "Clear the droids."]}
+const CONTROLS := [
+	[["W A S D", "Move"], ["Shift", "Sprint (loud)"], ["Ctrl", "Crouch on / off (quiet)"], ["Ctrl while sprinting", "Slide"], ["Space", "Jump"], ["Q / E", "Lean"]],
+	[["Left click", "Fire"], ["Right click", "Aim"], ["R", "Reload"], ["1  2  3  4", "Carbine, heavy, sniper, sidearm"], ["G", "Grenade"], ["F, then F", "Stick a charge, blow it"]]]
+
 var player
 var game
 var font: Font
@@ -65,19 +72,35 @@ func _draw() -> void:
 	if player.blocked and player.alive:
 		_text("Too tight for this gun. Press 4 for the sidearm.", Vector2(c.x, c.y + 70), 20, Color.WHITE, true)
 	if game.show_help:
-		var lines := [{"temple": "FLOODED TEMPLE: clear out the droids", "ramen": "NIGHT SHIFT: clear the ramen bar", "tehran": "TEHRAN ROOFTOPS: clear the droids"}[game.map], "M changes map",
-			"WASD move    Shift sprint (loud)    Ctrl crouch on/off (quiet)    Space jump", "Slide: Ctrl while sprinting, or Ctrl in the air after a jump",
-			"Q / E lean    Right click aim    Left click fire    R reload",
-			"1 carbine    2 heavy rifle    3 sniper    4 sidearm", "G grenade    F stick breach charge, F again blows it", "",
-			"Shoot thin walls to make peek holes, or to make noise somewhere you are not.", "Explosions cover your footsteps for a couple of seconds.", "",
-			"Click to start.    H help    Esc menu    V lighter graphics on/off"]
-		draw_rect(Rect2(c - Vector2(430, 225), Vector2(860, 460)), Color(0.02, 0.03, 0.05, 0.88))
-		for i in lines.size():
-			_text(lines[i], Vector2(c.x, c.y - 165 + i * 34), 28 if i == 0 else 20, Color.WHITE, true)
+		_briefing()
 	if game.result != "" and game.pause_menu == null:
 		draw_rect(Rect2(0, c.y - 80, size.x, 150), Color(0, 0, 0, 0.75))
 		_text(game.result, Vector2(c.x, c.y - 10), 48, Color.WHITE, true)
 		_text("Time %d s.  Press Enter to run it again." % int(game.elapsed), Vector2(c.x, c.y + 40), 22, Color.WHITE, true)
+
+## The card before a fight: where you are, the controls, two things worth knowing.
+func _briefing() -> void:
+	var box := Rect2(size * 0.5 - Vector2(480, 280), Vector2(960, 560))
+	draw_style_box(UI.box(Color(UI.GROUND, 0.94), UI.LINE, 1), box)
+	var left := box.position.x + 56.0
+	var y := box.position.y
+	var put := func(words: String, x: float, down: float, s: int, color: Color, face: Font):
+		draw_string(face, Vector2(x, y + down), words, HORIZONTAL_ALIGNMENT_LEFT, -1, s, color)
+	put.call(MISSIONS[game.map][0], left, 80.0, 56, UI.TEXT, UI.DISPLAY)
+	put.call(MISSIONS[game.map][1], left, 114.0, 22, UI.MUTED, UI.BODY)
+	for col in 2:
+		var x := left + col * 440.0
+		for i in CONTROLS[col].size():
+			var down: float = 172.0 + i * 36.0
+			put.call(CONTROLS[col][i][0], x, down, 22, UI.ACCENT, UI.LABEL)
+			put.call(CONTROLS[col][i][1], x + 172.0, down, 20, UI.TEXT, UI.BODY)
+	draw_line(Vector2(left, y + 392.0), Vector2(box.end.x - 56.0, y + 392.0), UI.LINE, 1.0)
+	put.call("Shoot thin walls to open peek holes, or to make noise where you are not.", left, 428.0, 20, UI.MUTED, UI.BODY)
+	put.call("Explosions cover your footsteps for a couple of seconds.", left, 456.0, 20, UI.MUTED, UI.BODY)
+	put.call("Click to start", left, 518.0, 34, UI.ACCENT, UI.DISPLAY)
+	var keys := "H  this card      Esc  menu      M  next map      V  lighter graphics"
+	var w: float = UI.BODY.get_string_size(keys, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	put.call(keys, box.end.x - 56.0 - w, 516.0, 18, UI.MUTED, UI.BODY)
 
 func _panel(r: Rect2, a := 0.55) -> void:
 	draw_rect(r, Color(0.02, 0.03, 0.04, a))

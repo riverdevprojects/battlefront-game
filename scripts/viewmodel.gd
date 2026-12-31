@@ -102,6 +102,9 @@ func _ready() -> void:
 
 # --- public API --------------------------------------------------------------------------
 	_light_hands()
+	# Pose arms and gun once: the game holds still until the first click, and unposed they
+	# fill the screen as loose parts.
+	_process.call_deferred(0.0)
 
 func show_weapon(i: int) -> void:
 	current = i
