@@ -105,9 +105,10 @@ func eye() -> Vector3:
 	return camera.global_position
 
 func look(relative: Vector2) -> void:
-	var s: float = 0.0022 * (1.0 - ads * (1.0 - WEAPONS[weapon].zoom / 75.0))
+	var s: float = 0.0022 * Settings.get_value("sensitivity") * (1.0 - ads * (1.0 - WEAPONS[weapon].zoom / 75.0))
+	s *= lerpf(1.0, Settings.get_value("ads_sensitivity"), ads)
 	rotation.y -= relative.x * s
-	pitch = clampf(pitch - relative.y * s, -1.5, 1.5)
+	pitch = clampf(pitch - relative.y * s * (-1.0 if Settings.get_value("invert_y") else 1.0), -1.5, 1.5)
 	view.sway += relative
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -232,7 +233,8 @@ func _physics_process(delta: float) -> void:
 			lean = side * minf(absf(lean), maxf(0.0, (from.distance_to(hit.position) - 0.2) / 0.55))
 	camera.position = Vector3(lean * 0.55, lerpf(1.6, 1.05, crouch), 0)
 	camera.rotation = Vector3(pitch, 0, -lean * 0.2 + 0.06 * minf(1.0, slide * 4.0))
-	camera.fov = lerpf(82.0 if sprinting else 75.0, w.zoom, ads)
+	var fov: float = Settings.get_value("fov")
+	camera.fov = lerpf(fov + 7.0 if sprinting else fov, w.zoom, ads)
 	# Long guns cannot be raised against a wall. The sidearm can, which is what it is for.
 	var reach := 0.85 if w.long else 0.3
 	var mq := PhysicsRayQueryParameters3D.create(eye(), eye() - camera.global_transform.basis.z * reach, 1)
@@ -299,6 +301,7 @@ func _trace(from: Vector3, dir: Vector3, damage: float, pierce: int) -> void:
 		Fx.make_noise(hit.position, 14.0, "impact")
 		break
 	Fx.tracer(view.muzzle(), end, Color(1.0, 0.85, 0.5))
+	Net.fired(WEAPONS[weapon].sound, from + dir * 0.6 - Vector3.UP * 0.15, end)
 
 func throw_grenade() -> void:
 	if grenades <= 0 or not alive:
@@ -309,6 +312,7 @@ func throw_grenade() -> void:
 	get_parent().add_child(g)
 	g.global_position = eye() - camera.global_transform.basis.z * 0.35
 	g.linear_velocity = -camera.global_transform.basis.z * 11.0 + Vector3.UP * 2.0
+	Net.grenade(g.global_position, g.linear_velocity)
 	view.throw()
 
 ## F sticks a charge on the wall; F again blows it.
@@ -342,8 +346,33 @@ func detonate() -> void:
 	for c in planted:
 		c.wall.breach(c.pos)
 		preload("res://scripts/grenade.gd").explode(get_parent(), c.node.global_position, 2.4, 90.0, false)
+		Net.charge_blew(c.node.global_position)
 		c.node.queue_free()
 	planted.clear()
+
+## Back on your feet with full kit, for online rounds.
+func respawn(at: Vector3, yaw: float) -> void:
+	health = 100.0
+	armor = 0.0
+	alive = true
+	view.visible = true
+	position = at
+	velocity = Vector3.ZERO
+	rotation.y = yaw
+	pitch = 0.0
+	camera.rotation = Vector3.ZERO
+	reloading = 0.0
+	cooldown = 0.3
+	slide = 0.0
+	_crouched = false
+	_slide_queued = false
+	hurt = 0.0
+	grenades = 3
+	charges = 3
+	for i in WEAPONS.size():
+		ammo[i] = WEAPONS[i].mag
+		reserve[i] = WEAPONS[i].reserve
+	view.show_weapon(weapon)
 
 func take_damage(amount: float) -> void:
 	if not alive:

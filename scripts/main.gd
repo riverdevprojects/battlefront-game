@@ -9,6 +9,9 @@ const Squad := preload("res://scripts/squad.gd")
 const Droid := preload("res://scripts/droid.gd")
 const Player := preload("res://scripts/player.gd")
 const Hud := preload("res://scripts/hud.gd")
+const Menu := preload("res://scripts/menu.gd")
+const Avatar := preload("res://scripts/avatar.gd")
+const Grenade := preload("res://scripts/grenade.gd")
 
 ## Which map to load. M cycles them. Start on one with: godot --path . -- --map=tehran
 const MAPS := ["temple", "ramen", "tehran"]
@@ -25,6 +28,12 @@ var elapsed := 0.0
 var show_help := true
 var _nav_dirty := false
 var low_graphics := false
+var online := false
+var avatars := {}   # peer id -> other player's body
+var last_attacker := 0
+var pause_menu: CanvasLayer
+var _walls: Array = []
+var _spawns: Array = [[], []]
 
 ## V swaps to a lighter picture for slower computers.
 func set_low_graphics(low: bool) -> void:
@@ -79,8 +88,16 @@ func _ready() -> void:
 	player.process_mode = Node.PROCESS_MODE_PAUSABLE
 	player.position = level.player_spawn
 	add_child(player)
-	player.died.connect(func(): result = "YOU WENT DOWN")
-	for s in level.droid_spawns:
+	player.died.connect(func():
+		if online:
+			Net.i_died(last_attacker)
+		else:
+			result = "YOU WENT DOWN")
+	online = Net.in_match
+	_walls = level.walls.duplicate()
+	for i in _walls.size():
+		_walls[i].set_meta("net_id", i)
+	for s in ([] if online else level.droid_spawns):
 		var d := Droid.new()
 		d.process_mode = Node.PROCESS_MODE_PAUSABLE
 		d.nav = nav
@@ -93,7 +110,13 @@ func _ready() -> void:
 		droids.append(d)
 		d.destroyed.connect(_on_destroyed)
 	squad.droids = droids
+	if online:
+		seed(Net.match_seed)   # everyone gets the med kits in the same places
+	var index := -1
 	for p in level.pickups + (_scatter_heals() if map == "tehran" else []):
+		index += 1
+		if online and index in Net.taken:
+			continue
 		var node := Node3D.new()
 		node.position = p[1]
 		var col: Color = {"heal": Color(0.92, 0.94, 0.92), "stim": Color(0.25, 1.0, 0.45), "armor": Color(0.3, 0.65, 1.0), "ammo": Color(1.0, 0.75, 0.2)}[p[0]]
@@ -107,13 +130,108 @@ func _ready() -> void:
 				Fx.box(node, Vector3(0.14, 0.045, 0.008), Vector3(0, 0, side), red)
 				Fx.box(node, Vector3(0.045, 0.14, 0.008), Vector3(0, 0, side), red)
 		add_child(node)
-		pickups.append([p[0], node])
+		pickups.append([p[0], node, index])
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	var hud := Hud.new()
 	hud.player = player
 	hud.game = self
 	layer.add_child(hud)
+	set_low_graphics(Settings.get_value("low_graphics"))
+	if online:
+		_go_online()
+
+func _go_online() -> void:
+	randomize()
+	Net.game = self
+	show_help = false
+	_spawns = _team_spawns()
+	for op in Net.wall_log:
+		apply_wall(op)
+	if Net.players[Net.my_id()].alive:
+		respawn()
+	else:
+		player.alive = false
+		player.view.visible = false
+		Net.say("You join at the next round")
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+## Blue starts where the solo game does; orange as far from there as the map goes.
+func _team_spawns() -> Array:
+	var home: Vector3 = level.player_spawn
+	var far := home
+	for s in level.droid_spawns:
+		if s[0].distance_to(home) > far.distance_to(home):
+			far = s[0]
+	var out: Array = []
+	for base in [home, far]:
+		var spots: Array = [base]
+		for ring in [1.2, 2.4]:
+			for i in 8:
+				var p: Vector3 = base + Vector3(ring, 0, 0).rotated(Vector3.UP, i * TAU / 8.0)
+				if nav.walkable(p):
+					spots.append(p)
+		out.append(spots)
+	return out
+
+func respawn() -> void:
+	var me := Net.my_id()
+	var team := Net.team_of(me)
+	var mates: Array = Net.players.keys().filter(func(id): return Net.team_of(id) == team)
+	mates.sort()
+	var at: Vector3 = _spawns[team][maxi(0, mates.find(me)) % _spawns[team].size()]
+	var to: Vector3 = _spawns[1 - team][0] - at
+	last_attacker = 0
+	player.respawn(at + Vector3.UP * 0.1, atan2(-to.x, -to.z))
+
+func move_avatar(id: int, pos: Vector3, yaw: float, crouch: float) -> void:
+	if not Net.players.has(id) or not Net.players[id].alive:
+		return
+	if not avatars.has(id):
+		var a := Avatar.new()
+		a.peer = id
+		a.team = Net.team_of(id)
+		a.friend = a.team == Net.team_of(Net.my_id())
+		a.position = pos
+		add_child(a)
+		avatars[id] = a
+	avatars[id].move_to(pos, yaw, crouch)
+
+## A player went down (their body falls and stays a moment) or has to be removed at once.
+func drop_avatar(id: int, fall := true) -> void:
+	if not avatars.has(id):
+		return
+	var a = avatars[id]
+	avatars.erase(id)
+	if fall:
+		a.fall()
+		get_tree().create_timer(6.0).timeout.connect(a.queue_free)
+	else:
+		a.queue_free()
+
+func apply_wall(op: Array) -> void:
+	if op[0] < 0 or op[0] >= _walls.size() or not is_instance_valid(_walls[op[0]]):
+		return
+	Net.applying = true
+	if op[1]:
+		_walls[op[0]].breach(op[2])
+	else:
+		_walls[op[0]].damage(op[2], op[3])
+	Net.applying = false
+
+func show_grenade(pos: Vector3, vel: Vector3) -> void:
+	var g := Grenade.new()
+	g.harmless = true
+	add_child(g)
+	g.global_position = pos
+	g.linear_velocity = vel
+
+func remove_pickup(index: int) -> void:
+	for p in pickups.duplicate():
+		if p[2] == index:
+			p[1].queue_free()
+			pickups.erase(p)
 
 const HEALS := 12
 
@@ -156,8 +274,8 @@ func alert_level() -> String:
 
 func _process(delta: float) -> void:
 	# Nothing moves while the briefing is up.
-	get_tree().paused = show_help
-	if show_help:
+	get_tree().paused = (show_help or pause_menu != null) and not online
+	if get_tree().paused:
 		return
 	if result == "" and not show_help:
 		elapsed += delta
@@ -169,8 +287,32 @@ func _process(delta: float) -> void:
 		if p[1].global_position.distance_to(player.global_position + Vector3.UP * 0.4) < 0.9 and player.collect(p[0]):
 			p[1].queue_free()
 			pickups.erase(p)
+			if online:
+				Net.took(p[2])
+
+func open_pause() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	pause_menu = CanvasLayer.new()
+	pause_menu.layer = 10
+	pause_menu.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(pause_menu)
+	var menu := Menu.new()
+	menu.pause = true
+	menu.resume.connect(close_pause)
+	pause_menu.add_child(menu)
+
+func close_pause() -> void:
+	pause_menu.queue_free()
+	pause_menu = null
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	set_low_graphics(Settings.get_value("low_graphics"))
+	player.wait_for_release = true
 
 func _unhandled_input(event: InputEvent) -> void:
+	if pause_menu != null:
+		if event.is_action_pressed("pause"):
+			close_pause()
+		return
 	if event is InputEventMouseButton and event.pressed and (show_help or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		show_help = false
@@ -179,11 +321,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("pause"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		show_help = true
+		open_pause()
+		return
 	if event.is_action_pressed("graphics"):
 		set_low_graphics(not low_graphics)
-	if event.is_action_pressed("swap_map"):
+	if event.is_action_pressed("swap_map") and not online:
 		map = MAPS[(MAPS.find(map) + 1) % MAPS.size()]
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		get_tree().paused = false
@@ -191,7 +333,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("help"):
 		show_help = not show_help
-	if event.is_action_pressed("restart") and result != "":
+	if event.is_action_pressed("restart") and result != "" and not online:
 		get_tree().reload_current_scene()
 
 func _inputs() -> void:

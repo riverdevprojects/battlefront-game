@@ -124,5 +124,16 @@ func _run() -> void:
 	check(low >= 20.0 and high <= 100.0 and high - low > 50.0, "a kit heals a random 20 to 100 (%d..%d)" % [low, high])
 	game.player.health = 100.0
 	check(not game.player.collect("heal"), "a kit is left alone at full health")
+	# Esc menu pauses a solo game and resumes it. Sensitivity starts at normal.
+	game.show_help = false
+	game.open_pause()
+	await process_frame
+	await process_frame
+	check(paused and game.pause_menu != null, "the menu pauses the game")
+	game.close_pause()
+	await process_frame
+	await process_frame
+	check(not paused and game.pause_menu == null, "and resume carries on")
+	check(root.get_node("Settings").DEFAULTS.sensitivity == 1.0, "default sensitivity is 1.0")
 	print("FAILURES: %d" % fails)
 	quit(1 if fails else 0)

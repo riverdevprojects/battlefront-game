@@ -109,6 +109,7 @@ func local_uy(world_pos: Vector3) -> Vector2:
 	return Vector2(l.x + cols * CELL * 0.5, l.y)
 
 func damage(world_pos: Vector3, radius: float) -> int:
+	Net.wall_changed(self, false, world_pos, radius)
 	var p := local_uy(world_pos)
 	var removed := 0
 	for c in range(maxi(0, int((p.x - radius) / CELL)), mini(cols, int((p.x + radius) / CELL) + 1)):
@@ -123,6 +124,7 @@ func damage(world_pos: Vector3, radius: float) -> int:
 
 ## A breach charge leaves a doorway you can walk through.
 func breach(world_pos: Vector3) -> void:
+	Net.wall_changed(self, true, world_pos, 0.0)
 	var u := local_uy(world_pos).x
 	var centre := clampf(u, 0.8, maxf(0.8, cols * CELL - 0.8))
 	cut(centre - 0.7, centre + 0.7, 0.0, 2.2)

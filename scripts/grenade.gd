@@ -2,6 +2,7 @@ extends RigidBody3D
 ## Frag grenade. The static explode() is shared with breach charges.
 
 var fuse := 1.8
+var harmless := false   # someone else's grenade: their machine deals the damage
 
 func _ready() -> void:
 	mass = 0.4
@@ -23,7 +24,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	fuse -= delta
 	if fuse <= 0.0:
-		explode(get_parent(), global_position, 3.6, 130.0, true)
+		explode(get_parent(), global_position, 3.6, 0.0 if harmless else 130.0, not harmless)
 		queue_free()
 
 static func explode(parent: Node, pos: Vector3, radius: float, damage: float, break_walls: bool) -> void:
@@ -42,6 +43,8 @@ static func explode(parent: Node, pos: Vector3, radius: float, damage: float, br
 			if absf(l.z) < 0.8:
 				w.damage(pos, 1.0 if w.kind == "drywall" else 0.65)
 	for v in victims:
+		if damage <= 0.0:
+			break
 		if v[0].is_in_group("player"):
 			v[0].take_damage(v[1] * 0.6)
 		else:

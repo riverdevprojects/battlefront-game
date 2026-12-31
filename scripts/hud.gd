@@ -37,6 +37,11 @@ func _draw() -> void:
 	_minimap()
 	if player.notice_time > 0.0:
 		_text(player.notice, Vector2(c.x, c.y + 110), 22, Color(0.55, 1.0, 0.65), true)
+	if game.online:
+		if Net.banner_time > 0.0:
+			_text(Net.banner, Vector2(c.x, 110), 24, Color.WHITE, true)
+		if not player.alive:
+			_text("You are down. " + ("Back in a moment." if Net.mode == "tdm" else "Back next round."), Vector2(c.x, c.y + 60), 24, Color.WHITE, true)
 	if Fx.masked():
 		_text("NOISE COVER: move now", Vector2(c.x, 80), 26, Color(1.0, 0.75, 0.25), true)
 	if player.blocked and player.alive:
@@ -47,7 +52,7 @@ func _draw() -> void:
 			"Q / E lean    Right click aim    Left click fire    R reload",
 			"1 carbine    2 heavy rifle    3 sniper    4 sidearm", "G grenade    F stick breach charge, F again blows it", "",
 			"Shoot thin walls to make peek holes, or to make noise somewhere you are not.", "Explosions cover your footsteps for a couple of seconds.", "",
-			"Click to start.    H help    Esc frees the mouse    V lighter graphics if it stutters"]
+			"Click to start.    H help    Esc menu    V lighter graphics if it stutters"]
 		draw_rect(Rect2(c - Vector2(430, 225), Vector2(860, 460)), Color(0.02, 0.03, 0.05, 0.88))
 		for i in lines.size():
 			_text(lines[i], Vector2(c.x, c.y - 165 + i * 34), 28 if i == 0 else 20, Color.WHITE, true)
@@ -96,7 +101,7 @@ func _status() -> void:
 	draw_polyline([d + Vector2(0, -15), d + Vector2(15, 0), d + Vector2(0, 15), d + Vector2(-15, 0), d + Vector2(0, -15)], Color(1.0, 0.7, 0.2), 3.0)
 	draw_circle(d, 3.5, Color(1.0, 0.7, 0.2))
 	_text("OBJECTIVE", Vector2(mid - 126, 36), 14, Color(0.75, 0.78, 0.82))
-	_text(game.level.objective, Vector2(mid - 126, 60), 21)
+	_text("BLUE %d  :  %d ORANGE" % [Net.score[0], Net.score[1]] if game.online else game.level.objective, Vector2(mid - 126, 60), 21)
 
 func _minimap() -> void:
 	var c := Vector2(size.x - 112, 112)
@@ -124,6 +129,15 @@ func _minimap() -> void:
 			if p.length() < r - 6:
 				draw_circle(c + p, 4.0, Color(1.0, 0.25, 0.2))
 	draw_colored_polygon([c + Vector2(0, -8), c + Vector2(6, 7), c + Vector2(-6, 7)], Color(1.0, 0.75, 0.25))
+	if game.online:
+		var team: int = Net.team_of(Net.my_id())
+		for a in game.avatars.values():
+			if a.team == team:
+				var mate: Vector2 = put.call(Vector2(a.global_position.x, a.global_position.z))
+				if mate.length() < r - 6:
+					draw_circle(c + mate, 4.0, Net.COLOURS[team])
+		_text("YOU ARE " + Net.TEAMS[team], c + Vector2(0, r + 20), 16, Net.COLOURS[team], true)
+		return
 	_text("%d LEFT" % game.droids_left(), c + Vector2(0, r + 20), 16, Color.WHITE, true)
 	var alert: String = game.alert_level()
 	_text(alert, c + Vector2(0, r + 42), 16, {"UNDETECTED": Color(0.5, 0.9, 1.0), "SUSPICIOUS": Color(1.0, 0.8, 0.2), "SPOTTED": Color(1.0, 0.3, 0.2)}[alert], true)
