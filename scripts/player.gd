@@ -45,8 +45,12 @@ var _crouched := false   # Ctrl toggles this; a slide does not
 var _was_sprinting := false
 var _rmb := false
 var _ctrl_fire := false
+var menu_open := false   # main.gd: the Esc / Start menu is up (online it does not pause the game)
+var _sprint_latch := false   # L3 sprint stays on while the stick is pushed forward
+var _long_gun := 0   # what the pad's sidearm button goes back to
 
 const SLIDE_TIME := 0.8
+const SIDEARM := 3
 
 ## macOS reports Control + left click as a right click, which would break crouch-shooting.
 func _input(event: InputEvent) -> void:
@@ -114,8 +118,38 @@ func look(relative: Vector2) -> void:
 	pitch = clampf(pitch - relative.y * s * (-1.0 if Settings.get_value("invert_y") else 1.0), -1.5, 1.5)
 	view.sway += relative
 
+## The right stick: a turn rate, so the same tilt turns as far at 30 or 144 frames a second.
+## Slower while aiming in the same way as the mouse. No aim assist.
+func pad_look(stick: Vector2, delta: float) -> void:
+	var v: Vector2 = Pad.shape(stick)
+	if v == Vector2.ZERO:
+		return
+	var s: float = Pad.LOOK_TURN * Settings.get_value("pad_sensitivity") * (1.0 - ads * (1.0 - WEAPONS[weapon].zoom / 75.0))
+	s *= lerpf(1.0, Settings.get_value("pad_ads_sensitivity"), ads)
+	var turn := Vector2(v.x, v.y * Pad.LOOK_PITCH) * s * delta
+	rotation.y -= turn.x
+	pitch = clampf(pitch - turn.y * (-1.0 if Settings.get_value("pad_invert_y") else 1.0), -1.5, 1.5)
+	camera.rotation.x = pitch
+	view.sway += turn / 0.0022   # the gun swings as it would for the same mouse turn
+
+## A pad player's soldier stands still while the online menu is open (the menu uses the same
+## stick and buttons). Keyboard and mouse behave as they always have.
+func frozen() -> bool:
+	return menu_open and Pad.using_pad
+
+func _process(delta: float) -> void:
+	if not alive or frozen() or not InputMap.has_action("look_left"):   # bindings come with main.gd
+		return
+	var stick := Input.get_vector("look_left", "look_right", "look_up", "look_down", 0.0)
+	if stick != Vector2.ZERO:
+		pad_look(stick, delta)
+
+## After a menu closes: a button still held from it (B to go back) must not toggle crouch.
+func mute_edges() -> void:
+	_was_crouch = Input.is_action_pressed("crouch")
+
 func _unhandled_input(event: InputEvent) -> void:
-	if not alive:
+	if not alive or frozen():
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		look(event.relative)
@@ -124,6 +158,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			switch_to(i)
 	if event.is_action_pressed("next_weapon"):
 		switch_to((weapon + 1) % WEAPONS.size())
+	# Pad: D-pad up draws the sidearm, and again goes back to the long gun.
+	if event.is_action_pressed("sidearm_pad"):
+		switch_to(_long_gun if weapon == SIDEARM else SIDEARM)
 	if event.is_action_pressed("reload"):
 		start_reload()
 	if event.is_action_pressed("grenade"):
@@ -134,6 +171,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func switch_to(i: int) -> void:
 	if i == weapon:
 		return
+	if weapon != SIDEARM:
+		_long_gun = weapon
 	weapon = i
 	reloading = 0.0
 	cooldown = 0.35
@@ -168,9 +207,12 @@ func _physics_process(delta: float) -> void:
 			ammo[weapon] += take
 			reserve[weapon] -= take
 			Fx.play("click")
-	var input := Input.get_vector("left", "right", "forward", "back")
+	var still := frozen()
+	# Keys give full strength in every direction; the left stick anything in between, past its
+	# round deadzone. Diagonals on keys come out at length 1 as before.
+	var input := Vector2.ZERO if still else Input.get_vector("left", "right", "forward", "back", Pad.deadzone())
 	var held := Input.is_action_pressed("crouch")
-	var crouch_pressed := held and not _was_crouch
+	var crouch_pressed := held and not _was_crouch and not still
 	_was_crouch = held
 	# Slide: crouch while sprinting, or crouch in the air to slide as you land.
 	if crouch_pressed:
@@ -188,25 +230,33 @@ func _physics_process(delta: float) -> void:
 		_crouched = slide <= 0.0
 	# Sprinting or jumping stands you up.
 	var stood := false
-	if _crouched and (Input.is_action_just_pressed("sprint") or Input.is_action_just_pressed("jump")):
+	var tap_pad_sprint := not still and Input.is_action_just_pressed("sprint_pad")
+	var tap_jump := not still and Input.is_action_just_pressed("jump")
+	if _crouched and (Input.is_action_just_pressed("sprint") or tap_pad_sprint or tap_jump) and not still:
 		_crouched = false
-		stood = Input.is_action_just_pressed("jump")
+		stood = tap_jump
+	if tap_pad_sprint:
+		_sprint_latch = true
 	var crouching := _crouched
 	slide = maxf(0.0, slide - delta)
 	var low := crouching or slide > 0.0
 	crouch = move_toward(crouch, 1.0 if low else 0.0, delta * (9.0 if slide > 0.0 else 5.0))
 	_capsule.height = lerpf(1.75, 1.15, crouch)
 	_collider.position.y = _capsule.height * 0.5
-	var aiming := Input.is_action_pressed("aim") and reloading <= 0.0 and not blocked
+	var aiming := Input.is_action_pressed("aim") and reloading <= 0.0 and not blocked and not still
 	ads = move_toward(ads, 1.0 if aiming else 0.0, delta * 6.0)
-	var sprinting := Input.is_action_pressed("sprint") and input.y < 0 and not low and not aiming
+	# The pad's sprint ends when the stick stops pushing forward, or on aiming or crouching.
+	if input.y > -0.3 or low or aiming:
+		_sprint_latch = false
+	var sprinting := (Input.is_action_pressed("sprint") or _sprint_latch) and input.y < 0 and not low and not aiming and not still
 	_was_sprinting = sprinting or (_was_sprinting and crouch_pressed)
 	var speed := 5.6 if sprinting else 3.6
 	if crouching:
 		speed = 1.8
 	if aiming:
 		speed *= 0.6
-	var wish := (global_transform.basis * Vector3(input.x, 0, input.y)).normalized() * speed
+	# Half a stick walks at half speed. Keys always give length 1 (get_vector caps diagonals).
+	var wish := (global_transform.basis * Vector3(input.x, 0, input.y)).limit_length(1.0) * speed
 	# A queued slide keeps the jump's momentum until landing.
 	if not _slide_queued:
 		velocity.x = move_toward(velocity.x, wish.x, delta * 30.0)
@@ -216,7 +266,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = _slide_dir.x * push
 		velocity.z = _slide_dir.z * push
 	velocity.y = velocity.y - 14.0 * delta if not is_on_floor() else 0.0
-	if Input.is_action_just_pressed("jump") and not stood and is_on_floor() and (not crouching or slide > 0.0):
+	if tap_jump and not stood and is_on_floor() and (not crouching or slide > 0.0):
 		slide = 0.0
 		velocity.y = 4.6
 	move_and_slide()
@@ -230,7 +280,7 @@ func _physics_process(delta: float) -> void:
 			Fx.play("step", global_position, -18.0 if crouching else (-2.0 if sprinting else -9.0))
 			Fx.make_noise(global_position, loud, "step")
 	# Lean, stopped short of walls (checked every frame, so turning into one pulls you back).
-	lean = move_toward(lean, Input.get_axis("lean_left", "lean_right"), delta * 5.0)
+	lean = move_toward(lean, 0.0 if still else Input.get_axis("lean_left", "lean_right"), delta * 5.0)
 	if absf(lean) > 0.001:
 		var from := global_position + Vector3.UP * lerpf(1.6, 1.05, crouch)
 		var side := signf(lean)
@@ -255,7 +305,9 @@ func _physics_process(delta: float) -> void:
 		wait_for_release = Input.is_action_pressed("fire")
 		return
 	var trigger := Input.is_action_pressed("fire") if w.auto else Input.is_action_just_pressed("fire")
-	if trigger and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	# The mouse fires only once captured (the click that captures it must not shoot); a pad
+	# fires whenever the game has it, which is also how a headless test drives it.
+	if trigger and not still and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Pad.using_pad):
 		fire()
 
 func fire() -> bool:

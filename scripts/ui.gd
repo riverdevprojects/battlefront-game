@@ -86,6 +86,10 @@ static func theme() -> Theme:
 	t.set_stylebox("slider", "HSlider", track)
 	t.set_stylebox("grabber_area", "HSlider", filled)
 	t.set_stylebox("grabber_area_highlight", "HSlider", filled)
+	# A slider picked with the d-pad or arrow keys shows it like a button does.
+	var ring := box(Color.TRANSPARENT, TEXT, 2, 0)
+	ring.set_expand_margin_all(6)
+	t.set_stylebox("focus", "HSlider", ring)
 	_theme = t
 	return t
 

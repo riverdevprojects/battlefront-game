@@ -6,6 +6,10 @@ const MISSIONS := {"temple": ["FLOODED TEMPLE", "Clear out the droids."], "ramen
 const CONTROLS := [
 	[["W A S D", "Move"], ["Shift", "Sprint (loud)"], ["Ctrl", "Crouch on / off (quiet)"], ["Ctrl while sprinting", "Slide"], ["Space", "Jump"], ["Q / E", "Lean"]],
 	[["Left click", "Fire"], ["Right click", "Aim"], ["R", "Reload"], ["1  2  3  4", "Carbine, heavy, sniper, sidearm"], ["G", "Grenade"], ["F, then F", "Stick a charge, blow it"]]]
+## The same card for a controller: Pad button keys, named for the pad in hand when drawn.
+const PAD_CONTROLS := [
+	[[["ls"], "Move"], [["rs"], "Look"], [["l3"], "Sprint (loud)"], [["b"], "Crouch (slide if sprinting)"], [["a"], "Jump"], [["dpad_lr"], "Lean"]],
+	[[["rt"], "Fire"], [["lt"], "Aim"], [["x"], "Reload"], [["y"], "Next weapon"], [["dpad_up"], "Sidearm / back"], [["rb", "lb"], "Grenade / charge (twice: blow)"]]]
 
 var player
 var game
@@ -64,19 +68,20 @@ func _draw() -> void:
 	if player.alive and not game.show_help:
 		var wall: String = player.wall_in_reach()
 		if not player.planted.is_empty():
-			_text("F: blow the charge (stand back)", Vector2(c.x, c.y + 140), 20, Color(1.0, 0.75, 0.25), true)
+			_text("%s: blow the charge (stand back)" % Pad.key("F", "lb"), Vector2(c.x, c.y + 140), 20, Color(1.0, 0.75, 0.25), true)
 		elif wall != "" and player.charges > 0:
-			_text("F: breach this wall" + ("   (bullets chip it too)" if wall == "drywall" else ""), Vector2(c.x, c.y + 140), 20, Color(1, 1, 1, 0.85), true)
+			_text("%s: breach this wall" % Pad.key("F", "lb") + ("   (bullets chip it too)" if wall == "drywall" else ""), Vector2(c.x, c.y + 140), 20, Color(1, 1, 1, 0.85), true)
 	if Fx.masked():
 		_text("NOISE COVER: move now", Vector2(c.x, 80), 26, Color(1.0, 0.75, 0.25), true)
 	if player.blocked and player.alive:
-		_text("Too tight for this gun. Press 4 for the sidearm.", Vector2(c.x, c.y + 70), 20, Color.WHITE, true)
+		_text("Too tight for this gun. Press %s for the sidearm." % Pad.key("4", "dpad_up"), Vector2(c.x, c.y + 70), 20, Color.WHITE, true)
 	if game.show_help:
 		_briefing()
 	if game.result != "" and game.pause_menu == null:
 		draw_rect(Rect2(0, c.y - 80, size.x, 150), Color(0, 0, 0, 0.75))
 		_text(game.result, Vector2(c.x, c.y - 10), 48, Color.WHITE, true)
-		_text("Time %d s.  Press Enter to run it again." % int(game.elapsed), Vector2(c.x, c.y + 40), 22, Color.WHITE, true)
+		# On a pad the end screen that follows has the buttons; Enter still works on keys.
+		_text("Time %d s." % int(game.elapsed) + ("" if Pad.prefer_pad() else "  Press Enter to run it again."), Vector2(c.x, c.y + 40), 22, Color.WHITE, true)
 
 ## The card before a fight: where you are, the controls, two things worth knowing.
 func _briefing() -> void:
@@ -88,17 +93,22 @@ func _briefing() -> void:
 		draw_string(face, Vector2(x, y + down), words, HORIZONTAL_ALIGNMENT_LEFT, -1, s, color)
 	put.call(MISSIONS[game.map][0], left, 80.0, 56, UI.TEXT, UI.DISPLAY)
 	put.call(MISSIONS[game.map][1], left, 114.0, 22, UI.MUTED, UI.BODY)
+	var pad: bool = Pad.prefer_pad()
 	for col in 2:
 		var x := left + col * 440.0
 		for i in CONTROLS[col].size():
 			var down: float = 172.0 + i * 36.0
-			put.call(CONTROLS[col][i][0], x, down, 22, UI.ACCENT, UI.LABEL)
-			put.call(CONTROLS[col][i][1], x + 172.0, down, 20, UI.TEXT, UI.BODY)
+			var row: Array = PAD_CONTROLS[col][i] if pad else CONTROLS[col][i]
+			var what: String = " / ".join(PackedStringArray(row[0].map(func(k): return Pad.label(k)))) if pad else row[0]
+			put.call(what, x, down, 22, UI.ACCENT, UI.LABEL)
+			put.call(row[1], x + 172.0, down, 20, UI.TEXT, UI.BODY)
 	draw_line(Vector2(left, y + 392.0), Vector2(box.end.x - 56.0, y + 392.0), UI.LINE, 1.0)
 	put.call("Shoot thin walls to open peek holes, or to make noise where you are not.", left, 428.0, 20, UI.MUTED, UI.BODY)
 	put.call("Explosions cover your footsteps for a couple of seconds.", left, 456.0, 20, UI.MUTED, UI.BODY)
-	put.call("Click to start", left, 518.0, 34, UI.ACCENT, UI.DISPLAY)
+	put.call("Press %s to start" % Pad.label("a") if pad else "Click to start", left, 518.0, 34, UI.ACCENT, UI.DISPLAY)
 	var keys := "H  this card      Esc  menu      M  next map      V  lighter graphics"
+	if pad:
+		keys = "%s  this card      %s  menu, next map, graphics" % [Pad.label("back"), Pad.label("start")]
 	var w: float = UI.BODY.get_string_size(keys, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	put.call(keys, box.end.x - 56.0 - w, 516.0, 18, UI.MUTED, UI.BODY)
 
@@ -130,9 +140,9 @@ func _status() -> void:
 	if dry and player.alive and not game.show_help:
 		var spare: int = player.reserve[player.weapon]
 		if spare > 0:
-			_text("R: reload", Vector2(size.x * 0.5, size.y * 0.5 + 42), 20, Color(1.0, 0.75, 0.25), true)
+			_text("%s: reload" % Pad.key("R", "x"), Vector2(size.x * 0.5, size.y * 0.5 + 42), 20, Color(1.0, 0.75, 0.25), true)
 		elif left == 0:
-			_text("Out of ammo: 1 to 4 switches weapon", Vector2(size.x * 0.5, size.y * 0.5 + 42), 20, Color(1.0, 0.45, 0.25), true)
+			_text("Out of ammo: %s switches weapon" % Pad.key("1 to 4", "y"), Vector2(size.x * 0.5, size.y * 0.5 + 42), 20, Color(1.0, 0.45, 0.25), true)
 	if player.reloading <= 0.0:
 		_text("| %d" % player.reserve[player.weapon], right + Vector2(-268, 0), 22, Color(0.75, 0.78, 0.82))
 	# Grenades and charges.
@@ -143,7 +153,7 @@ func _status() -> void:
 	draw_rect(Rect2(right + Vector2(-74, -22), Vector2(7, 5)), Color(1.0, 0.25, 0.2))
 	_text("%d" % player.charges, right + Vector2(-52, -3), 24)
 	if player.planted.size() > 0:
-		_text("F TO BLOW", right + Vector2(-80, -40), 16, Color(1.0, 0.5, 0.35))
+		_text(Pad.key("F", "lb").to_upper() + " TO BLOW", right + Vector2(-80, -40), 16, Color(1.0, 0.5, 0.35))
 	# Objective.
 	var mid := size.x * 0.5
 	_panel(Rect2(mid - 190, 14, 380, 58))

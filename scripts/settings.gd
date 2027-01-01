@@ -3,7 +3,8 @@ extends Node
 
 const PATH := "user://settings.cfg"
 const DEFAULTS := {"sensitivity": 1.0, "ads_sensitivity": 1.0, "invert_y": false, "fov": 75.0,
-	"volume": 1.0, "lighter": true, "show_fps": false, "fullscreen": false, "name": "Player", "address": ""}
+	"volume": 1.0, "lighter": true, "show_fps": false, "fullscreen": false, "name": "Player", "address": "",
+	"pad_sensitivity": 1.0, "pad_ads_sensitivity": 1.0, "pad_invert_y": false, "pad_deadzone": 0.15}
 
 var values := DEFAULTS.duplicate()
 

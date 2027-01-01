@@ -21,6 +21,7 @@ var _hero
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = UI.theme()
+	add_to_group("pad_menu")   # Pad steps the focus here with the d-pad and left stick
 	var back := ColorRect.new()
 	back.color = Color(UI.GROUND, 0.88 if pause else 1.0)
 	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -84,8 +85,37 @@ func _process(delta: float) -> void:
 	if _hero != null:
 		_hero._animate(delta)
 
-## Esc steps back a page on the front menu.
+## A pad's A with nothing highlighted only brings the highlight back, so it never presses blind.
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.is_action_pressed("ui_accept") and rescue_focus():
+		get_viewport().set_input_as_handled()
+
+## Puts the highlight back on this page's main button if a controller user lost it (the room
+## list refreshed under it, a click landed on empty space, a text box let go). True if it did.
+func rescue_focus() -> bool:
+	if _picking():
+		return false
+	var had := get_viewport().gui_get_focus_owner()
+	if had != null and is_ancestor_of(had) and had.is_visible_in_tree():
+		return false
+	var buttons := _box.find_children("*", "Button", true, false).filter(func(b): return not b.disabled and b.is_visible_in_tree() and b.text != "Kick")
+	if buttons.is_empty():
+		return false
+	var main: Array = buttons.filter(func(b): return b.theme_type_variation == &"Primary")
+	(main[0] if not main.is_empty() else buttons[0]).grab_focus()
+	return true
+
+## Esc steps back a page on the front menu. A pad's B does too, and in the pause menu steps
+## back to its first page, then resumes (Esc there still closes the menu straight away).
 func _unhandled_input(event: InputEvent) -> void:
+	if pause and event is InputEventJoypadButton and event.is_action_pressed("ui_cancel"):
+		if page in ["settings", "sensitivity"]:
+			get_viewport().set_input_as_handled()
+			show_page("main")
+		elif page == "main" and (game == null or game.result == "" or Net.in_match):
+			get_viewport().set_input_as_handled()
+			resume.emit()
+		return
 	if pause or not event.is_action_pressed("ui_cancel") or page in ["main", "lobby"]:
 		return
 	get_viewport().set_input_as_handled()
@@ -204,7 +234,7 @@ func _toggle(label: String, key: String) -> void:
 	c.button_pressed = Settings.get_value(key)
 	c.text = "On" if c.button_pressed else "Off"
 	c.custom_minimum_size = Vector2(96, 40)
-	c.set_meta("key", label)
+	c.set_meta("key", key)   # the setting, not the label: mouse and pad both have "Invert up / down"
 	c.toggled.connect(func(on):
 		c.text = "On" if on else "Off"
 		Settings.set_value(key, on))
@@ -251,6 +281,11 @@ func _page_main() -> void:
 		_button("Resume", func(): resume.emit(), "Primary")
 		_button("Settings", show_page.bind("settings"))
 		_button("Sensitivity", show_page.bind("sensitivity"))
+		if not Net.in_match and game != null:
+			# M on the keyboard; here so a controller can do it too.
+			var maps := MAP_NAMES.keys()
+			var next: String = maps[(maps.find(game.map) + 1) % maps.size()]
+			_button("Next map: " + MAP_NAMES[next], _play.bind(next))
 		if Net.in_match and Net.is_host() and Net.players.size() > 1:
 			_gap(8)
 			for id in Net.players:
@@ -308,13 +343,20 @@ func _page_settings() -> void:
 
 func _page_sensitivity() -> void:
 	_heading("SENSITIVITY")
-	_slider("Mouse", "sensitivity", 0.1, 3.0, 0.05, "%.2f")
+	_box.add_child(UI.text("Mouse", 26, UI.TEXT, UI.LABEL))
+	_slider("Look speed", "sensitivity", 0.1, 3.0, 0.05, "%.2f")
 	_slider("While aiming", "ads_sensitivity", 0.1, 2.0, 0.05, "%.2f")
 	_toggle("Invert up / down", "invert_y")
+	_gap(6)
+	_box.add_child(UI.text("Controller", 26, UI.TEXT, UI.LABEL))
+	_slider("Look speed", "pad_sensitivity", 0.2, 3.0, 0.05, "%.2f")
+	_slider("While aiming", "pad_ads_sensitivity", 0.1, 2.0, 0.05, "%.2f")
+	_toggle("Invert up / down", "pad_invert_y")
+	_slider("Stick dead zone", "pad_deadzone", 0.05, 0.4, 0.01, "%.0f%%")
 	_gap(10)
 	_button("Back", show_page.bind("main"), "Primary")
 	_button("Reset to default", func():
-		Settings.reset(["sensitivity", "ads_sensitivity", "invert_y"])
+		Settings.reset(["sensitivity", "ads_sensitivity", "invert_y", "pad_sensitivity", "pad_ads_sensitivity", "pad_invert_y", "pad_deadzone"])
 		show_page("sensitivity"), "Quiet")
 
 ## Rooms on this network, one button each. Click one and you are in.

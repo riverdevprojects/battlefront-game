@@ -89,6 +89,7 @@ func _ready() -> void:
 	_fit_render_scale()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_inputs()
+	Pad.lost.connect(_on_pad_lost)
 	Fx.world = self
 	Fx.mask_until = 0.0
 	if map == "":
@@ -498,6 +499,13 @@ func open_pause(first := "main") -> void:
 	menu.game = self
 	menu.resume.connect(close_pause)
 	pause_menu.add_child(menu)
+	player.menu_open = true
+
+## The controller in use came unplugged mid-fight: bring up the menu (a solo game stops there)
+## rather than leave the soldier standing in the open.
+func _on_pad_lost() -> void:
+	if pause_menu == null and result == "" and not show_help:
+		open_pause()
 
 func play_again() -> void:
 	Screens.go(get_tree(), "res://main.tscn", TITLES[map])
@@ -516,6 +524,8 @@ func close_pause() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	set_low_graphics(Settings.get_value("lighter"))
 	player.wait_for_release = true
+	player.menu_open = false
+	player.mute_edges()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if pause_menu != null:
@@ -524,6 +534,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed("restart") and result != "" and not online:
 			play_again()
 		return
+	# A controller button does what the click below does: starts from the briefing (without
+	# firing), and takes the mouse back so the pointer is out of the way.
+	if Pad.is_press(event):
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and get_window().has_focus():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if show_help:
+			show_help = false
+			player.wait_for_release = true
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseButton and event.pressed and (show_help or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		show_help = false
@@ -561,7 +581,8 @@ func _inputs() -> void:
 			e.physical_keycode = k
 			InputMap.action_add_event(action, e)
 	for pair in [["fire", MOUSE_BUTTON_LEFT], ["aim", MOUSE_BUTTON_RIGHT]]:
-		if InputMap.action_get_events(pair[0]).is_empty():
+		if not InputMap.action_get_events(pair[0]).any(func(e): return e is InputEventMouseButton):
 			var e := InputEventMouseButton.new()
 			e.button_index = pair[1]
 			InputMap.action_add_event(pair[0], e)
+	Pad.bind_game()

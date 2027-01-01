@@ -15,6 +15,7 @@ window/stretch/aspect="expand"
 Fx="*res://scripts/fx.gd"
 Settings="*res://scripts/settings.gd"
 Net="*res://scripts/net.gd"
+Pad="*res://scripts/pad.gd"
 
 [rendering]
 anti_aliasing/quality/msaa_3d=1
